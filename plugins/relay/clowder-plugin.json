@@ -5,7 +5,7 @@
   "name": "Relay Agent",
   "description": "Relay Agent ACP harness (relay-acp) with W3 OAuth and config.json model discovery",
   "author": "liu-zhengdong",
-  "homepage": "https://github.com/liu-zhengdong/clowder-plugins",
+  "homepage": "https://github.com/meow-club/clowder-ai-air-plugin",
   "kind": "cli-harness",
   "color": "#C9A227",
   "icon": "assets/icon.png",

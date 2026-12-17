@@ -5,7 +5,7 @@
   "name": "iCode",
   "description": "iCode (chrys) CLI harness over ACP with YAML model profiles and API provider sync",
   "author": "liu-zhengdong",
-  "homepage": "https://github.com/liu-zhengdong/clowder-plugins",
+  "homepage": "https://github.com/meow-club/clowder-ai-air-plugin",
   "kind": "cli-harness",
   "color": "#8B5CF6",
   "icon": "assets/icon.png",

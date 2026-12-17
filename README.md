@@ -1,6 +1,6 @@
 # Clowder Plugins
 
-External CLI harness plugin collection for [Clowder-L](https://github.com/liu-zhengdong/clowder-ai).
+External CLI harness plugin collection for [Clowder-L](https://github.com/meow-club/clowder-ai-air).
 
 ## Included Plugins
 
@@ -15,15 +15,15 @@ External CLI harness plugin collection for [Clowder-L](https://github.com/liu-zh
 Install all plugins in this collection:
 
 ```bash
-clowder plugin install liu-zhengdong/clowder-plugins
+clowder plugin install meow-club/clowder-ai-air-plugin
 ```
 
 Install specific plugin(s) only:
 
 ```bash
-clowder plugin install liu-zhengdong/clowder-plugins --only icode,relay
+clowder plugin install meow-club/clowder-ai-air-plugin --only icode,relay
 # or by subpath:
-clowder plugin install https://github.com/liu-zhengdong/clowder-plugins --path plugins/codeagent
+clowder plugin install https://github.com/meow-club/clowder-ai-air-plugin --path plugins/codeagent
 ```
 
 Check for updates & upgrade:

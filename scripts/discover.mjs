@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 const TOPIC = process.env.CLOWDER_PLUGIN_TOPIC || "clowder-plugin";
-const OFFICIAL_REPO = (process.env.CLOWDER_OFFICIAL_REPO || "liu-zhengdong/clowder-plugins").toLowerCase();
+const OFFICIAL_REPO = (process.env.CLOWDER_OFFICIAL_REPO || "meow-club/clowder-ai-air-plugin").toLowerCase();
 const GITHUB_API = (process.env.GITHUB_API || "https://api.github.com").replace(/\/+$/, "");
 const GITHUB_RAW = (process.env.GITHUB_RAW || "https://raw.githubusercontent.com").replace(/\/+$/, "");
 const TOKEN = (process.env.GITHUB_TOKEN || process.env.GH_TOKEN || "").trim();

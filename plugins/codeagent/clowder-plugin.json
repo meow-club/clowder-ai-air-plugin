@@ -5,7 +5,7 @@
   "name": "CodeAgent",
   "description": "CodeAgentCLI harness over ACP with DevUC OAuth, cached model probing, and isolated accounts",
   "author": "liu-zhengdong",
-  "homepage": "https://github.com/liu-zhengdong/clowder-plugins",
+  "homepage": "https://github.com/meow-club/clowder-ai-air-plugin",
   "kind": "cli-harness",
   "color": "#E11D48",
   "icon": "assets/icon.png",
