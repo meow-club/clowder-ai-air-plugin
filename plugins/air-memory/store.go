@@ -68,6 +68,9 @@ func openStore(dir string, model *Model) (*Store, error) {
 			err = errors.New("unsupported memory database version")
 		}
 	}
+	if err == nil {
+		_, err = db.Exec(watcherSchema)
+	}
 	if err != nil {
 		db.Close()
 		return nil, err

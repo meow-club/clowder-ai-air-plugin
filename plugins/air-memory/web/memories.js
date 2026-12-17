@@ -107,7 +107,7 @@ function renderMemories(root, rows) {
           refresh();
         }),
       );
-    else empty.append(el("p", "muted", "对话后自动提炼的事实会出现在这里，也可以手动新增。"));
+    else empty.append(el("p", "muted", "整理和提炼的记忆会出现在这里，也可以手动新增。"));
     root.append(empty);
   }
   for (const m of rows) {
@@ -173,7 +173,7 @@ function renderMemories(root, rows) {
   }
 }
 function renderDreams(root, runs) {
-  if (!runs.length) root.append(el("p", "empty", "暂无做梦记录。话题归档或空闲后会自动整理记忆。"));
+  if (!runs.length) root.append(el("p", "empty", "暂无做梦记录。空闲整理后会在这里留下可回滚的变更。"));
   for (const run of runs) {
     const details = el("details", "run"),
       summary = el("summary");

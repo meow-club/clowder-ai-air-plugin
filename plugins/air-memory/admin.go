@@ -4,9 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"os"
 	"strconv"
-	"strings"
 )
 
 type request struct {
@@ -162,23 +160,9 @@ func (s *Store) inspect(ctx context.Context, a Actor, action string) ([]object, 
 }
 
 func (s *Store) cli(a Actor) (object, error) {
-	bin, e := os.Executable()
+	configs, e := mcpConfigs(a, s.dir)
 	if e != nil {
 		return nil, e
 	}
-	env := map[string]string{"CLOWDER_PLUGIN_DATA_DIR": s.dir, "CLOWDER_PROJECT_PATH": a.Project, "CLOWDER_AGENT_ID": a.Agent}
-	raw, e := json.MarshalIndent(object{"mcpServers": object{"air-memory": object{"command": bin, "args": []string{"stdio"}, "env": env}}}, "", "  ")
-	if e != nil {
-		return nil, e
-	}
-	var toml strings.Builder
-	toml.WriteString("[mcp_servers.air-memory]\ncommand = ")
-	v, _ := json.Marshal(bin)
-	toml.Write(v)
-	toml.WriteString("\nargs = [\"stdio\"]\n[mcp_servers.air-memory.env]\n")
-	for _, key := range []string{"CLOWDER_PLUGIN_DATA_DIR", "CLOWDER_PROJECT_PATH", "CLOWDER_AGENT_ID"} {
-		b, _ := json.Marshal(env[key])
-		toml.WriteString(key + " = " + string(b) + "\n")
-	}
-	return object{"claude": string(raw), "antigravity": string(raw), "codex": toml.String()}, nil
+	return object{"air": configs.air, "claude": configs.claude, "antigravity": configs.antigravity, "codex": configs.codex}, nil
 }

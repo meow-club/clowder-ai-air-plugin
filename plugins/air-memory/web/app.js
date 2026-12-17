@@ -46,7 +46,7 @@ async function api(action, body = {}) {
     headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
     body: JSON.stringify(body),
   }).catch(() => {
-    throw Error("无法连接记忆服务，请检查插件是否运行。");
+    throw Error("无法连接记忆服务，请确认 air-memory 服务正在运行。");
   });
   if (resp.status === 401) throw Error("管理令牌不正确，请重新选择 admin.token。");
   const data = await resp.json();

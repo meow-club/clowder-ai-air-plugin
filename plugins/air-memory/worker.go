@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -32,6 +33,21 @@ func (s *Store) enqueue(ctx context.Context, tx *sql.Tx, kind string, a Actor, v
 }
 
 func (s *Store) accept(ctx context.Context, kind string, a Actor, ev Event) error {
+	e := s.write(ctx, func(tx *sql.Tx) error {
+		return s.acceptTx(ctx, tx, kind, a, ev)
+	})
+	if e == nil {
+		select {
+		case s.wake <- struct{}{}:
+		default:
+		}
+	}
+	return e
+}
+
+// acceptTx validates and enqueues a job inside the caller's write transaction
+// so local collection state and the queued job commit atomically.
+func (s *Store) acceptTx(ctx context.Context, tx *sql.Tx, kind string, a Actor, ev Event) error {
 	a, e := normalize(a)
 	if e != nil || ev.TopicID == "" || len(ev.TopicID) > 256 || !safe(ev.TopicID) {
 		return errInvalid
@@ -52,35 +68,26 @@ func (s *Store) accept(ctx context.Context, kind string, a Actor, ev Event) erro
 		ev.TurnMessages = nil
 		ev.ToolSummary = nil
 	}
-	e = s.write(ctx, func(tx *sql.Tx) error {
-		if e := register(ctx, tx, a); e != nil {
-			return e
-		}
-		c, e := s.config(ctx, tx)
-		if e != nil {
-			return e
-		}
-		if kind == "extract" {
-			if !c.Extract {
-				return nil
-			}
-			if a.Project == "" && a.Agent == "" {
-				return errDenied
-			}
-			return s.enqueue(ctx, tx, kind, a, ev, nil)
-		}
-		if !c.Dream {
+	if e := register(ctx, tx, a); e != nil {
+		return e
+	}
+	c, e := s.config(ctx, tx)
+	if e != nil {
+		return e
+	}
+	if kind == "extract" {
+		if !c.Extract {
 			return nil
 		}
-		return s.enqueue(ctx, tx, kind, a, ev, s.now().Unix()/60)
-	})
-	if e == nil {
-		select {
-		case s.wake <- struct{}{}:
-		default:
+		if a.Project == "" && a.Agent == "" {
+			return errDenied
 		}
+		return s.enqueue(ctx, tx, kind, a, ev, nil)
 	}
-	return e
+	if !c.Dream {
+		return nil
+	}
+	return s.enqueue(ctx, tx, kind, a, ev, s.now().Unix()/60)
 }
 
 // A single OS lock covers all worker processes sharing the same data dir.
@@ -102,6 +109,19 @@ func (s *Store) work(ctx context.Context) {
 	if _, e = s.db.ExecContext(ctx, "UPDATE jobs SET due=0 WHERE state='running'"); e != nil {
 		return
 	}
+	watchCtx, stopWatch := context.WithCancel(ctx)
+	var watchers sync.WaitGroup
+	if s.airPath != "" {
+		watchers.Add(1)
+		go func() {
+			defer watchers.Done()
+			s.watchLoop(watchCtx)
+		}()
+	}
+	defer func() {
+		stopWatch()
+		watchers.Wait()
+	}()
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	idle := time.NewTicker(time.Minute)
@@ -177,8 +197,25 @@ func (s *Store) step(ctx context.Context) (bool, error) {
 	now := s.now().UnixMilli()
 	j.lease = uuid.NewString()
 	var id string
-	e := s.db.QueryRowContext(ctx, `SELECT id FROM jobs WHERE state IN ('queued','running') AND due<=?
- ORDER BY created,rowid LIMIT 1`, now).Scan(&id)
+	// An archived-topic dream consolidates a whole scope. Never let it pass an
+	// older extract for that scope that is still queued or in retry backoff:
+	// terminal failures and deleted/revoked jobs are no longer queued/running,
+	// so they release the dream instead of wedging it.
+	e := s.db.QueryRowContext(ctx, `SELECT j.id FROM jobs j
+ WHERE j.state IN ('queued','running') AND j.due<=?
+ AND NOT (
+  j.kind='dream'
+  AND CASE WHEN json_valid(j.payload) THEN COALESCE(json_extract(j.payload,'$.reason'),'') ELSE '' END='archived'
+  AND EXISTS (
+   SELECT 1 FROM jobs e
+   WHERE e.kind='extract' AND e.state IN ('queued','running') AND e.seq<j.seq
+   AND (
+    (j.project<>'' AND e.project=j.project)
+    OR (j.project='' AND j.agent<>'' AND e.project='' AND e.agent=j.agent)
+   )
+  )
+ )
+ ORDER BY j.created,j.rowid LIMIT 1`, now).Scan(&id)
 	if e == sql.ErrNoRows {
 		return false, nil
 	}

@@ -1,4 +1,4 @@
-/* Settings view — host tokens only, fits 300px narrow width. */
+/* Settings view — Air tokens only, fits 300px narrow width. */
 .settings {
   display: flex;
   flex-direction: column;
@@ -140,8 +140,9 @@
   flex: 1 0 100%;
   width: 100%;
   min-width: 0;
-  height: 28px;
-  padding: 0 8px;
+  height: 46px;
+  padding: 5px 8px;
+  resize: none;
   border: none;
   border-radius: var(--r-sm);
   background: var(--paper);
@@ -149,6 +150,7 @@
   color: var(--ink);
   font-family: var(--font-code);
   font-size: 12px;
+  line-height: 1.5;
   outline: none;
 }
 

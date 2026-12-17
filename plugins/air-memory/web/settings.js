@@ -189,6 +189,7 @@ function renderSettings(root, state, actor) {
   cliBlock.appendChild(el("h3", "settings-h", "命令行接入"));
   const cliList = el("div", "inset-group");
   cliBlock.appendChild(cliList);
+  cliBlock.appendChild(el("p", "settings-hint", "配置只含本机二进制路径、数据目录和所选身份，不含管理或模型密钥。"));
   async function copyCmd(text, input) {
     if (!text) return;
     try {
@@ -221,12 +222,13 @@ function renderSettings(root, state, actor) {
     }
     cliList.replaceChildren();
     [
-      ["Codex", data && data.codex],
+      ["Air", data && data.air],
       ["Claude", data && data.claude],
+      ["Codex", data && data.codex],
       ["Antigravity", data && data.antigravity],
     ].forEach(([name, cmd], i) => {
       if (i) cliList.appendChild(el("div", "inset-div"));
-      const input = Object.assign(el("textarea"), { rows: 1, readOnly: true, value: cmd || "" });
+      const input = Object.assign(el("textarea"), { rows: 2, readOnly: true, value: cmd || "" });
       input.className = "settings-cmd";
       input.setAttribute("aria-label", name + " 接入配置");
       const copy = button("复制", () => copyCmd(cmd || "", input), "btn subtle");

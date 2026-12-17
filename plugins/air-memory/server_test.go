@@ -17,13 +17,17 @@ import (
 )
 
 func testService(t *testing.T, s *Store) string {
+	return testServiceAs(t, s, Actor{})
+}
+
+func testServiceAs(t *testing.T, s *Store, a Actor) string {
 	t.Helper()
-	srv := httptest.NewServer(service{store: s, adminKey: "owner", hostKey: "host"}.handler())
+	srv := httptest.NewServer(service{store: s, adminKey: "owner", hostKey: "host", actor: a}.handler())
 	t.Cleanup(srv.Close)
 	return srv.URL
 }
 
-func post(t *testing.T, url, key string, a Actor, data any, want int) []byte {
+func postHeaders(t *testing.T, url, key string, headers map[string]string, data any, want int) []byte {
 	t.Helper()
 	b, err := json.Marshal(data)
 	if err != nil {
@@ -33,9 +37,12 @@ func post(t *testing.T, url, key string, a Actor, data any, want int) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.Header.Set("Authorization", "Bearer "+key)
-	r.Header.Set("X-Clowder-Agent-ID", a.Agent)
-	r.Header.Set("X-Clowder-Project-Path", a.Project)
+	if key != "" {
+		r.Header.Set("Authorization", "Bearer "+key)
+	}
+	for k, v := range headers {
+		r.Header.Set(k, v)
+	}
 	res, err := http.DefaultClient.Do(r)
 	if err != nil {
 		t.Fatal(err)
@@ -48,14 +55,29 @@ func post(t *testing.T, url, key string, a Actor, data any, want int) []byte {
 	return out
 }
 
-func TestScopedMCPAndHook(t *testing.T) {
+func post(t *testing.T, url, key string, data any, want int) []byte {
+	t.Helper()
+	return postHeaders(t, url, key, nil, data, want)
+}
+
+func TestScopedMCPAndAdmin(t *testing.T) {
 	s := hybridStore(t)
-	base := testService(t, s)
 	a := Actor{"a", t.TempDir()}
 	b := Actor{"b", t.TempDir()}
-	req := func(actor Actor, name string, args object) string {
+	servers := map[Actor]string{
+		a:                testServiceAs(t, s, a),
+		b:                testServiceAs(t, s, b),
+		{"b", a.Project}: testServiceAs(t, s, Actor{"b", a.Project}),
+		{"a", b.Project}: testServiceAs(t, s, Actor{"a", b.Project}),
+	}
+	call := func(actor Actor, name string, args object) string {
+		t.Helper()
+		base, ok := servers[actor]
+		if !ok {
+			t.Fatalf("missing server for %+v", actor)
+		}
 		data := object{"jsonrpc": "2.0", "method": "tools/call", "params": object{"name": "memory_" + name, "arguments": args}, "id": 1}
-		out := post(t, base+"/mcp", "host", actor, data, 200)
+		out := post(t, base+"/mcp", "host", data, 200)
 		var resp struct {
 			Result mcpToolResult `json:"result"`
 		}
@@ -64,13 +86,13 @@ func TestScopedMCPAndHook(t *testing.T) {
 		}
 		return resp.Result.Content[0].Text
 	}
-	if !strings.Contains(req(a, "context", object{}), "agent") {
+	if !strings.Contains(call(a, "context", object{}), "agent") {
 		t.Fatal("context missing")
 	}
 	ids := map[string]string{}
 	for _, scope := range []string{"global", "project", "agent"} {
 		var m Memory
-		out := req(a, "save", object{"scope": scope, "text": "espresso " + scope, "tags": []string{"Air", "protocol"}})
+		out := call(a, "save", object{"scope": scope, "text": "espresso " + scope, "tags": []string{"Air", "protocol"}})
 		if json.Unmarshal([]byte(out), &m) != nil || m.ID == "" {
 			t.Fatal(out)
 		}
@@ -79,7 +101,7 @@ func TestScopedMCPAndHook(t *testing.T) {
 	search := func(actor Actor, want int) {
 		t.Helper()
 		var hits []Memory
-		out := req(actor, "search", object{"query": "espresso"})
+		out := call(actor, "search", object{"query": "espresso"})
 		if json.Unmarshal([]byte(out), &hits) != nil || len(hits) != want {
 			t.Fatalf("actor %+v expected %d got %s", actor, want, out)
 		}
@@ -89,54 +111,82 @@ func TestScopedMCPAndHook(t *testing.T) {
 	search(Actor{"b", a.Project}, 2)
 	search(Actor{"a", b.Project}, 2)
 	for _, name := range []string{"search", "context"} {
-		if !strings.Contains(req(b, name, object{"project": a.Project}), "denied") {
+		if !strings.Contains(call(b, name, object{"project": a.Project}), "denied") {
 			t.Fatal("cross-project override")
 		}
 	}
 	for _, scope := range []string{"agent", "project"} {
-		if !strings.Contains(req(b, "forget", object{"id": ids[scope]}), "denied") {
+		if !strings.Contains(call(b, "forget", object{"id": ids[scope]}), "denied") {
 			t.Fatal("cross-scope forget")
 		}
-		if !strings.Contains(req(b, "save", object{"id": ids[scope], "text": "forged"}), "denied") {
+		if !strings.Contains(call(b, "save", object{"id": ids[scope], "text": "forged"}), "denied") {
 			t.Fatal("cross-scope edit")
 		}
 	}
-	post(t, base+"/mcp", "owner", a, object{}, 403)
-	post(t, base+"/api/state", "host", a, object{}, 401)
+	baseA := servers[a]
+	post(t, baseA+"/mcp", "owner", object{}, 403)
+	post(t, baseA+"/api/state", "host", object{}, 401)
+	// Request headers are never an identity source. Unknown/forged headers
+	// cannot switch the bound process identity or widen a project scope.
+	forged := map[string]string{
+		"X-Clowder-Agent-ID":     b.Agent,
+		"X-Clowder-Project-Path": b.Project,
+		"X-Clowder-Topic-ID":     "forged-topic",
+	}
+	ctxData := object{"jsonrpc": "2.0", "method": "tools/call", "params": object{"name": "memory_context", "arguments": object{}}, "id": 1}
+	ctxOut := postHeaders(t, baseA+"/mcp", "host", forged, ctxData, 200)
+	var ctxResp struct {
+		Result mcpToolResult `json:"result"`
+	}
+	if json.Unmarshal(ctxOut, &ctxResp) != nil || len(ctxResp.Result.Content) != 1 {
+		t.Fatalf("bad forged response: %s", ctxOut)
+	}
+	var identity struct {
+		Identity Actor `json:"identity"`
+	}
+	if json.Unmarshal([]byte(ctxResp.Result.Content[0].Text), &identity) != nil || identity.Identity.Agent != a.Agent ||
+		projectKey(identity.Identity.Project) != projectKey(a.Project) {
+		t.Fatalf("forged headers switched identity: %s", ctxResp.Result.Content[0].Text)
+	}
+	forgedSearch := object{"jsonrpc": "2.0", "method": "tools/call", "params": object{"name": "memory_search", "arguments": object{"query": "espresso", "project": b.Project}}, "id": 1}
+	if out := postHeaders(t, baseA+"/mcp", "host", forged, forgedSearch, 200); !bytes.Contains(out, []byte("denied")) {
+		t.Fatalf("forged project escalated: %s", out)
+	}
+	// Private hook routes and peer protocol are gone.
 	ev := Event{AgentID: a.Agent, ProjectPaths: []string{a.Project}, UserMessage: "espresso"}
-	before := base + "/hooks/turn.before"
-	post(t, before, "", a, ev, 403)
-	post(t, before, "host", b, ev, 403)
+	for _, hook := range []string{"/hooks/turn.before", "/hooks/turn.after", "/hooks/topic.sealed"} {
+		post(t, baseA+hook, "", ev, 404)
+		post(t, baseA+hook, "host", ev, 404)
+	}
 	for _, scope := range []string{"agent", "project"} {
 		id, _ := owner(a, scope)
 		for _, revoked := range []bool{true, false} {
-			post(t, base+"/api/revoke", "owner", a, object{"scope": scope, "owner": id, "revoked": revoked}, 200)
-			out := post(t, before, "host", a, ev, 200)
+			post(t, baseA+"/api/revoke", "owner", object{"scope": scope, "owner": id, "revoked": revoked}, 200)
 			if revoked {
 				search(a, 0)
-				if !strings.Contains(string(out), `"injectedMarkdown":""`) {
-					t.Fatal(string(out))
+				if got := s.before(context.Background(), Actor{a.Agent, projectKey(a.Project)}, "espresso", time.Now()); got != "" {
+					t.Fatalf("local recall survived revoke: %q", got)
 				}
-				post(t, base+"/api/graph", "owner", a, a, 403)
-				if !strings.Contains(req(a, "save", object{"text": "espresso blocked"}), "denied") {
+				post(t, baseA+"/api/graph", "owner", a, 403)
+				if !strings.Contains(call(a, "save", object{"text": "espresso blocked"}), "denied") {
 					t.Fatal("write while revoked")
 				}
 			} else {
 				search(a, 3)
-				if !bytes.Contains(out, []byte("espresso")) {
+				if got := s.before(context.Background(), Actor{a.Agent, projectKey(a.Project)}, "espresso", time.Now()); !strings.Contains(got, "espresso") {
 					t.Fatal("grant did not restore recall")
 				}
 			}
 		}
 	}
-	if !strings.Contains(req(a, "save", object{"id": ids["agent"], "text": "espresso edited"}), "edited") {
+	if !strings.Contains(call(a, "save", object{"id": ids["agent"], "text": "espresso edited"}), "edited") {
 		t.Fatal("id-based edit")
 	}
-	req(a, "forget", object{"id": ids["agent"]})
+	call(a, "forget", object{"id": ids["agent"]})
 	search(a, 2)
 }
 
-func TestMockHookRoundTrip(t *testing.T) {
+func TestMockModelExtractionAndRecall(t *testing.T) {
 	var calls atomic.Int64
 	llm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -152,10 +202,12 @@ func TestMockHookRoundTrip(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer s.db.Close()
-	base := testService(t, s)
-	a := Actor{"dev", t.TempDir()}
+	a := Actor{"dev", projectKey(t.TempDir())}
+	base := testServiceAs(t, s, a)
 	ev := Event{TopicID: "t", AgentID: "dev", ProjectPaths: []string{a.Project}, TurnMessages: json.RawMessage(`[{"role":"user","content":"publish offline"}]`)}
-	post(t, base+"/hooks/turn.after", "host", a, ev, 202)
+	if e := s.accept(t.Context(), "extract", a, ev); e != nil {
+		t.Fatal(e)
+	}
 	if calls.Load() != 0 {
 		t.Fatal("handler invoked model inline")
 	}
@@ -167,25 +219,31 @@ func TestMockHookRoundTrip(t *testing.T) {
 	if calls.Load() != 2 {
 		t.Fatal("missing extraction or embedding")
 	}
-	ev.UserMessage = "release"
-	if !bytes.Contains(post(t, base+"/hooks/turn.before", "host", a, ev, 200), []byte("offline")) || calls.Load() != 2 {
+	if got := s.before(t.Context(), Actor{a.Agent, projectKey(a.Project)}, "release", time.Now()); !strings.Contains(got, "offline") || calls.Load() != 2 {
 		t.Fatal("before must be local")
 	}
 	if out, e := s.Search(t.Context(), a, Query{Query: "unrelated"}); len(out) != 1 || e != nil || calls.Load() != 3 {
 		t.Fatal("semantic search", out, e)
 	}
+	out := post(t, base+"/mcp", "host", object{
+		"jsonrpc": "2.0", "method": "tools/call",
+		"params": object{"name": "memory_search", "arguments": object{"query": "release"}}, "id": 1,
+	}, 200)
+	if !bytes.Contains(out, []byte("offline")) {
+		t.Fatalf("MCP recall missing extracted fact: %s", out)
+	}
 }
 
 // Exercise actual loopback HTTP, not just the search function. A breaker
 // returning empty results for every request must never pass this test.
-func TestTurnBeforeLoad(t *testing.T) {
+func TestLocalRecallLoad(t *testing.T) {
 	if testing.Short() {
 		t.Skip("load")
 	}
 	ctx := t.Context()
 	s := hybridStore(t)
-	base := testService(t, s)
 	a := Actor{"dev", projectKey(t.TempDir())}
+	base := testServiceAs(t, s, a)
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		for n := range 1000 {
 			m := Memory{Input: Input{Text: fmt.Sprintf("版本验收 checklist%d", n), Scope: "project", Tags: []string{fmt.Sprintf("group%d", n%100), "air"}}}
@@ -201,17 +259,26 @@ func TestTurnBeforeLoad(t *testing.T) {
 	samples := []time.Duration{}
 	for n := range 100 {
 		needle := fmt.Sprintf("checklist%d", n*9)
+		data := object{
+			"jsonrpc": "2.0", "method": "tools/call",
+			"params": object{"name": "memory_search", "arguments": object{"query": needle}},
+			"id":     n + 1,
+		}
 		start := time.Now()
-		raw := post(t, base+"/hooks/turn.before", "host", a, Event{UserMessage: needle}, 200)
+		raw := post(t, base+"/mcp", "host", data, 200)
 		samples = append(samples, time.Since(start))
 		if !strings.Contains(string(raw), needle) {
 			t.Fatalf("missing %s at %v: %s", needle, time.Since(start), raw)
 		}
 	}
 	slices.Sort(samples)
-	t.Logf("1000 memories / 100 HTTP requests, 100 hits, p50=%v p95=%v max=%v", samples[49], samples[94], samples[99])
-	if samples[99] >= 80*time.Millisecond {
-		t.Fatalf("over budget %v", samples[99])
+	budget := 80 * time.Millisecond
+	if raceDetectorEnabled {
+		budget = 500 * time.Millisecond
+	}
+	t.Logf("1000 memories / 100 HTTP MCP requests, 100 hits, p50=%v p95=%v max=%v budget=%v", samples[49], samples[94], samples[99], budget)
+	if samples[99] >= budget {
+		t.Fatalf("over budget %v (budget %v)", samples[99], budget)
 	}
 	s.db.SetMaxOpenConns(1)
 	c, e := s.db.Conn(ctx)
@@ -220,7 +287,11 @@ func TestTurnBeforeLoad(t *testing.T) {
 	}
 	defer c.Close()
 	t0 := time.Now()
-	if s.before(context.Background(), a, "checklist0", t0) != "" || time.Since(t0) >= 80*time.Millisecond {
+	recallBudget := 80 * time.Millisecond
+	if raceDetectorEnabled {
+		recallBudget = 250 * time.Millisecond
+	}
+	if s.before(context.Background(), a, "checklist0", t0) != "" || time.Since(t0) >= recallBudget {
 		t.Fatal("deadline missed on a saturated pool")
 	}
 }

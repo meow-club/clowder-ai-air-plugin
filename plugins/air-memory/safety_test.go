@@ -23,10 +23,10 @@ func TestProviderWriteOnlyAndRotation(t *testing.T) {
 	base := testService(t, s)
 	key := "not-a-real-access-credential"
 	model := Model{BaseURL: "https://provider.invalid/v1", APIKey: key, EmbeddingURL: "https://vectors.invalid/v1", EmbeddingKey: key, EmbeddingModel: "test"}
-	post(t, base+"/api/provider", "host", Actor{}, model, 401)
-	post(t, base+"/api/provider", "owner", Actor{}, model, 200)
+	post(t, base+"/api/provider", "host", model, 401)
+	post(t, base+"/api/provider", "owner", model, 200)
 	for _, check := range []string{"state", "cli"} {
-		if bytes.Contains(post(t, base+"/api/"+check, "owner", Actor{}, object{}, 200), []byte(key)) {
+		if bytes.Contains(post(t, base+"/api/"+check, "owner", object{}, 200), []byte(key)) {
 			t.Fatal("key returned to panel")
 		}
 	}
@@ -46,22 +46,27 @@ func TestProviderWriteOnlyAndRotation(t *testing.T) {
 	model.APIKey = ""
 	model.EmbeddingKey = ""
 	model.BaseURL = "http://outside.invalid"
-	post(t, base+"/api/provider", "owner", Actor{}, model, 400)
+	post(t, base+"/api/provider", "owner", model, 400)
 	model.BaseURL = "https://different.invalid"
-	post(t, base+"/api/provider", "owner", Actor{}, model, 200)
+	post(t, base+"/api/provider", "owner", model, 200)
 	next := s.model.Load()
 	if next.APIKey != "" || next.EmbeddingKey != key {
 		t.Fatal("key incorrectly routed across provider change")
 	}
 }
 
-func TestUntrustedHeadersAndSlowPeer(t *testing.T) {
+func TestUntrustedOriginAndBoundIdentity(t *testing.T) {
 	s := hybridStore(t)
+	ctx := t.Context()
 	a := Actor{"dev", t.TempDir()}
-	if _, e := s.Save(t.Context(), a, Input{Text: "sensitive project"}); e != nil {
+	b := Actor{"other", t.TempDir()}
+	if _, e := s.Save(ctx, b, Input{Text: "only project b", Scope: "project"}); e != nil {
 		t.Fatal(e)
 	}
-	svc := service{store: s, hostKey: "host", peer: func(remote string, mcp bool) bool { time.Sleep(120 * time.Millisecond); return true }}
+	if _, e := s.Save(ctx, a, Input{Text: "only project a", Scope: "project"}); e != nil {
+		t.Fatal(e)
+	}
+	svc := service{store: s, adminKey: "owner", hostKey: "host", actor: a}
 	h := svc.handler()
 	for _, origin := range []string{"null", "http://example.invalid", "http://127.0.0.1:12345"} {
 		req := httptest.NewRequest("POST", "http://127.0.0.1:12345/mcp", nil)
@@ -73,12 +78,50 @@ func TestUntrustedHeadersAndSlowPeer(t *testing.T) {
 			t.Fatal("browser access to host channel")
 		}
 	}
-	req := httptest.NewRequest("POST", "http://127.0.0.1:12345/hooks/turn.before", strings.NewReader(`{"userMessage":"sensitive"}`))
+	for _, origin := range []string{"null", "http://example.invalid"} {
+		req := httptest.NewRequest("POST", "http://127.0.0.1:12345/api/state", strings.NewReader(`{}`))
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Authorization", "Bearer owner")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != 403 || w.Header().Get("Access-Control-Allow-Origin") != "" {
+			t.Fatal("untrusted origin on admin channel")
+		}
+	}
+	req := httptest.NewRequest("POST", "http://127.0.0.1:12345/api/state", strings.NewReader(`{}`))
+	req.Header.Set("Origin", "http://127.0.0.1:12345")
+	req.Header.Set("Authorization", "Bearer owner")
 	w := httptest.NewRecorder()
-	start := time.Now()
 	h.ServeHTTP(w, req)
-	if time.Since(start) >= 80*time.Millisecond || !strings.Contains(w.Body.String(), `"injectedMarkdown":""`) {
-		t.Fatal("slow peer bypassed breaker")
+	if w.Code != 200 || w.Header().Get("Access-Control-Allow-Origin") != "" {
+		t.Fatalf("same-origin admin request or stale CORS: %d %q", w.Code, w.Header().Get("Access-Control-Allow-Origin"))
+	}
+	forged := func(body string) *http.Request {
+		r := httptest.NewRequest("POST", "http://127.0.0.1:12345/mcp", strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer host")
+		r.Header.Set("X-Clowder-Agent-ID", b.Agent)
+		r.Header.Set("X-Clowder-Project-Path", b.Project)
+		r.Header.Set("X-Clowder-Topic-ID", "forged")
+		return r
+	}
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, forged(`{"jsonrpc":"2.0","method":"tools/call","params":{"name":"memory_search","arguments":{"query":"only project","project":"`+strings.ReplaceAll(b.Project, `\`, `\\`)+`"}},"id":1}`))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "denied") {
+		t.Fatalf("forged headers escaped bound identity: %d %s", w.Code, w.Body.String())
+	}
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, forged(`{"jsonrpc":"2.0","method":"tools/call","params":{"name":"memory_context","arguments":{}},"id":1}`))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `\"agent\":\"dev\"`) {
+		t.Fatalf("context did not report bound identity: %d %s", w.Code, w.Body.String())
+	}
+	// Removing the peer and hook protocol means those private routes no longer exist.
+	for _, hook := range []string{"/hooks/turn.before", "/hooks/turn.after", "/hooks/topic.sealed"} {
+		r := httptest.NewRequest("POST", "http://127.0.0.1:12345"+hook, strings.NewReader(`{"userMessage":"sensitive"}`))
+		w = httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 404 {
+			t.Fatalf("hook route still active %s: %d", hook, w.Code)
+		}
 	}
 }
 

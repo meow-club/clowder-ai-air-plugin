@@ -42,4 +42,16 @@ CREATE TABLE IF NOT EXISTS dream_runs (
  reason TEXT NOT NULL,changes TEXT NOT NULL,rolled_back INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS dream_history ON dream_runs(scope,owner,at DESC);
+CREATE TABLE IF NOT EXISTS watch_state (
+ key TEXT PRIMARY KEY, value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS watch_messages (
+ id TEXT PRIMARY KEY, topic_id TEXT NOT NULL, rowid INTEGER NOT NULL,
+ state TEXT NOT NULL, checked INTEGER NOT NULL DEFAULT 0, added INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS watch_messages_pending ON watch_messages(state,checked,rowid);
+CREATE INDEX IF NOT EXISTS watch_messages_rowid ON watch_messages(rowid);
+CREATE TABLE IF NOT EXISTS watch_topics (
+ topic_id TEXT PRIMARY KEY, archived_at TEXT NOT NULL DEFAULT ''
+);
 PRAGMA user_version=1;

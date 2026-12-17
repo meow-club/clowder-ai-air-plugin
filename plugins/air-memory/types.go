@@ -88,6 +88,7 @@ type Proposal struct {
 type Store struct {
 	db         *sql.DB
 	dir        string
+	airPath    string
 	model      atomic.Pointer[Model]
 	providerMu sync.Mutex
 	slots      chan struct{}

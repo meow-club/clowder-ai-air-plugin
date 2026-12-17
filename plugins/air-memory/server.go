@@ -20,7 +20,8 @@ var assets embed.FS
 type service struct {
 	store             *Store
 	adminKey, hostKey string
-	peer              func(string, bool) bool
+	actor             Actor
+	actorErr          error
 }
 
 func authorized(r *http.Request, k string) bool {
@@ -36,9 +37,8 @@ func reply(w http.ResponseWriter, code int, data any) {
 func (s service) handler() http.Handler {
 	files, _ := fs.Sub(assets, "web")
 	static := http.FileServerFS(files)
-	peerSlots := make(chan struct{}, 8)
+	ui := http.StripPrefix("/ui", static)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		start := time.Now()
 		h := w.Header()
 		h.Set("Cache-Control", "no-store")
 		h.Set("X-Content-Type-Options", "nosniff")
@@ -49,44 +49,71 @@ func (s service) handler() http.Handler {
 			return
 		}
 		path := r.URL.Path
-		origin := r.Header.Get("Origin")
-		if origin != "" && origin != "null" && origin != "http://"+r.Host {
-			w.WriteHeader(403)
-			return
-		}
-		admin := strings.HasPrefix(path, "/api/")
-		machine := path == "/mcp" || strings.HasPrefix(path, "/hooks/")
-		if !machine && !admin {
-			h.Set("Content-Security-Policy", "default-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors http://127.0.0.1:* http://localhost:*; object-src 'none'")
-			if r.Method != http.MethodGet {
+		if path == "/" || path == "/ui" {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead {
 				w.WriteHeader(405)
 				return
 			}
-			h.Set("Access-Control-Allow-Origin", "*")
-			static.ServeHTTP(w, r)
+			target := "/ui/"
+			if r.URL.RawQuery != "" {
+				target += "?" + r.URL.RawQuery
+			}
+			http.Redirect(w, r, target, http.StatusFound)
 			return
 		}
-		if admin && origin == "null" {
-			// The Air frame is opaque. It still needs the owner-only token, which
-			// never travels through postMessage, the URL query or a host cookie.
-			h.Set("Access-Control-Allow-Origin", "null")
-			h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
-			h.Set("Access-Control-Allow-Methods", "POST")
-			if r.Method == "OPTIONS" {
-				w.WriteHeader(204)
+		if strings.HasPrefix(path, "/ui/") {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead {
+				w.WriteHeader(405)
 				return
 			}
-		}
-		if r.Method != "POST" {
-			w.WriteHeader(405)
+			h.Set("Content-Security-Policy", "default-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'")
+			h.Set("X-Frame-Options", "DENY")
+			ui.ServeHTTP(w, r)
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-		if admin {
+		if path == "/mcp" {
+			if r.Method != http.MethodPost {
+				h.Set("Allow", http.MethodPost)
+				w.WriteHeader(405)
+				return
+			}
+			// The machine channel is not a browser surface; same-origin pages
+			// must use /api/ with the admin token instead.
+			if r.Header.Get("Origin") != "" {
+				w.WriteHeader(403)
+				return
+			}
+			if !authorized(r, s.hostKey) {
+				w.WriteHeader(403)
+				return
+			}
+			if s.actorErr != nil {
+				w.WriteHeader(403)
+				return
+			}
+			a, err := normalize(s.actor)
+			if err != nil {
+				w.WriteHeader(403)
+				return
+			}
+			serveMCP(w, r, s.store, a)
+			return
+		}
+		if strings.HasPrefix(path, "/api/") {
+			if r.Method != http.MethodPost {
+				h.Set("Allow", http.MethodPost)
+				w.WriteHeader(405)
+				return
+			}
+			if origin := r.Header.Get("Origin"); origin != "" && origin != "http://"+r.Host {
+				w.WriteHeader(403)
+				return
+			}
 			if !authorized(r, s.adminKey) {
 				w.WriteHeader(401)
 				return
 			}
+			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 			b, e := io.ReadAll(r.Body)
 			if e != nil {
 				w.WriteHeader(413)
@@ -105,126 +132,7 @@ func (s service) handler() http.Handler {
 			}
 			return
 		}
-		if origin != "" {
-			w.WriteHeader(403)
-			return
-		}
-		before := path == "/hooks/turn.before"
-		if before {
-			// The time budget includes host authentication and body delivery.
-			ctrl := http.NewResponseController(w)
-			_ = ctrl.SetReadDeadline(start.Add(65 * time.Millisecond))
-			defer ctrl.SetReadDeadline(time.Time{})
-		}
-		if !authorized(r, s.hostKey) {
-			if s.peer == nil || r.Header.Get("Authorization") != "" {
-				w.WriteHeader(403)
-				return
-			}
-			select {
-			case peerSlots <- struct{}{}:
-			default:
-				w.WriteHeader(503)
-				return
-			}
-			verdict := make(chan bool, 1)
-			remote := r.RemoteAddr
-			go func() { defer func() { <-peerSlots }(); verdict <- s.peer(remote, path == "/mcp") }()
-			timeout := time.Second
-			if before {
-				timeout = time.Until(start.Add(50 * time.Millisecond))
-			}
-			select {
-			case ok := <-verdict:
-				if !ok {
-					w.WriteHeader(403)
-					return
-				}
-			case <-time.After(timeout):
-				if before {
-					reply(w, 200, object{"injectedMarkdown": ""})
-				} else {
-					w.WriteHeader(503)
-				}
-				return
-			case <-r.Context().Done():
-				return
-			}
-		}
-		a := Actor{r.Header.Get("X-Clowder-Agent-ID"), r.Header.Get("X-Clowder-Project-Path")}
-		if path == "/mcp" {
-			if _, e := normalize(a); e != nil {
-				w.WriteHeader(403)
-				return
-			}
-			serveMCP(w, r, s.store, a)
-			return
-		}
-		var ev Event
-		if before {
-			r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
-		}
-		b, e := io.ReadAll(r.Body)
-		if e != nil && before {
-			reply(w, 200, object{"injectedMarkdown": ""})
-			return
-		}
-		if e != nil || json.Unmarshal(b, &ev) != nil {
-			w.WriteHeader(400)
-			return
-		}
-		if a.Agent != "" && ev.AgentID != "" && ev.AgentID != a.Agent {
-			w.WriteHeader(403)
-			return
-		}
-		if a.Agent == "" {
-			a.Agent = ev.AgentID
-		}
-		if t := r.Header.Get("X-Clowder-Topic-ID"); t != "" && t != ev.TopicID {
-			w.WriteHeader(403)
-			return
-		}
-		// Only the primary project may own the turn. Never broadcast a mixed
-		// transcript to each attached repository.
-		if len(ev.ProjectPaths) > 0 {
-			if a.Project != "" && projectKey(a.Project) != projectKey(ev.ProjectPaths[0]) {
-				w.WriteHeader(403)
-				return
-			}
-			a.Project = ev.ProjectPaths[0]
-			if a.Project == "" {
-				w.WriteHeader(400)
-				return
-			}
-		}
-		if a, e = normalize(a); e != nil {
-			w.WriteHeader(400)
-			return
-		}
-		kind := ""
-		switch path {
-		case "/hooks/turn.before":
-			reply(w, 200, object{"injectedMarkdown": s.store.before(r.Context(), a, ev.UserMessage, start)})
-			return
-		case "/hooks/turn.after":
-			kind = "extract"
-		case "/hooks/topic.sealed":
-			kind = "dream"
-		default:
-			w.WriteHeader(404)
-			return
-		}
-		if e = s.store.accept(r.Context(), kind, a, ev); e != nil {
-			if e == errDenied {
-				w.WriteHeader(204)
-			} else if e == errInvalid {
-				w.WriteHeader(400)
-			} else {
-				w.WriteHeader(503)
-			}
-			return
-		}
-		w.WriteHeader(202)
+		w.WriteHeader(404)
 	})
 }
 
