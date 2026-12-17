@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 2,
+  "id": "feedback",
+  "name": "问题反馈",
+  "description": "预览环境摘要，保存反馈并跟踪提交进度。",
+  "version": "1.0.0",
+  "kind": "extension",
+  "uiSlots": [
+    {
+      "slot": "sidebar_nav",
+      "entry": "dist/index.html",
+      "title": "问题反馈"
+    }
+  ],
+  "capabilities": [
+    "ui-slot"
+  ]
+}
