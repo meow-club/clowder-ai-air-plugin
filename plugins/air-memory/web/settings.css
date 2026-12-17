@@ -1,0 +1,174 @@
+/* Settings view — host tokens only, fits 300px narrow width. */
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  padding: 4px 0 20px;
+  color: var(--ink);
+}
+
+.settings-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink-strong);
+}
+
+.settings-meta {
+  margin: -6px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+.settings-note {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: var(--r-sm);
+  background: var(--amber-tint);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.settings-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-h {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-strong);
+}
+
+.settings-hint {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.settings-toggle {
+  cursor: pointer;
+}
+
+.settings-check {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--blue);
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.settings-field .settings-control {
+  width: min(200px, 55%);
+  min-width: 0;
+  height: 30px;
+  padding: 0 9px;
+  border: none;
+  border-radius: var(--r-sm);
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--hairline-strong);
+  color: var(--ink-strong);
+  font-size: 13px;
+  outline: none;
+}
+
+.settings-field .settings-control::placeholder {
+  color: var(--ink-2);
+}
+
+.settings-field .settings-control:hover {
+  box-shadow: inset 0 0 0 1px var(--ink-3);
+}
+
+.settings-field .settings-control:focus {
+  box-shadow:
+    inset 0 0 0 1px var(--blue),
+    0 0 0 2px var(--blue-tint);
+}
+
+.settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings .btn:focus-visible,
+.settings-check:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.settings-cli-msg {
+  justify-content: space-between;
+}
+
+.settings-cli-row {
+  height: auto;
+  min-height: 40px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+.settings-cli-row .inset-label {
+  order: 1;
+}
+
+.settings-cli-row .btn {
+  order: 2;
+}
+
+.settings-cmd {
+  order: 3;
+  flex: 1 0 100%;
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--r-sm);
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--hairline-strong);
+  color: var(--ink);
+  font-family: var(--font-code);
+  font-size: 12px;
+  outline: none;
+}
+
+.settings-cmd:focus {
+  box-shadow:
+    inset 0 0 0 1px var(--blue),
+    0 0 0 2px var(--blue-tint);
+}
+
+@media (max-width: 360px) {
+  .settings-field {
+    height: auto;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+
+  .settings-field .settings-control {
+    width: 100%;
+  }
+}

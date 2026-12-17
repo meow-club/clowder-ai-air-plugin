@@ -1,0 +1,347 @@
+[hidden] {
+  display: none !important;
+}
+html,
+body {
+  background: var(--paper);
+  color: var(--ink);
+  height: auto;
+  min-height: 100%;
+}
+main {
+  width: min(100%, 800px);
+  margin: auto;
+  padding: 20px clamp(12px, 4vw, 32px) 40px;
+}
+header,
+.bar,
+.record,
+.meta,
+nav,
+.archive {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+header {
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+h1,
+h2,
+h3 {
+  color: var(--ink-strong);
+  font-weight: 600;
+  margin: 0;
+}
+h1 {
+  font-size: 18px;
+  flex: none;
+}
+h2 {
+  font-size: 15px;
+  margin: 16px 0 8px;
+}
+h3 {
+  font-size: 14px;
+  margin-top: 10px;
+}
+#switch {
+  max-width: 62%;
+  display: block;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+#unlock {
+  max-width: 480px;
+  margin: 10vh auto;
+}
+#key {
+  flex: 1 1 140px;
+}
+#unlock p {
+  overflow-wrap: anywhere;
+}
+nav {
+  border-bottom: 1px solid var(--hairline);
+  gap: 4px;
+  padding-bottom: 10px;
+  flex-wrap: wrap;
+}
+nav [aria-current="page"] {
+  background: var(--selected);
+  color: var(--ink-strong);
+  font-weight: 600;
+}
+#view {
+  padding-top: 18px;
+}
+.content {
+  animation: enter 0.16s ease-out;
+}
+.bar {
+  flex-wrap: wrap;
+}
+.end {
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+.filters {
+  margin-bottom: 10px;
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+label.field {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--ink);
+}
+input:not([type="checkbox"]),
+textarea,
+select,
+.field select,
+.field input,
+.field textarea {
+  min-width: 0;
+  max-width: 100%;
+  color: var(--ink);
+  background: var(--subtle);
+  padding: 5px 10px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-sm);
+  font: inherit;
+  min-height: 32px;
+}
+textarea {
+  resize: vertical;
+  width: 100%;
+}
+option {
+  color: var(--ink);
+  background: var(--paper);
+}
+button:focus-visible,
+:focus-visible {
+  outline: 2px solid var(--blue-hover);
+  outline-offset: 2px;
+}
+.archive {
+  font-size: 13px;
+  min-height: 32px;
+  cursor: pointer;
+  gap: 4px;
+}
+.archive input {
+  accent-color: var(--blue-hover);
+}
+.record {
+  border-bottom: 1px solid var(--hairline);
+  padding: 14px 0;
+  flex-wrap: wrap;
+}
+.meta,
+small,
+.muted,
+.archive {
+  color: color-mix(in srgb, var(--ink-2) 70%, var(--ink));
+  font-size: 12.5px;
+}
+.meta {
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.meta strong {
+  font-weight: 500;
+  color: var(--green);
+}
+.fact {
+  margin: 4px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 14.5px;
+}
+.empty {
+  padding: 36px 4px;
+  text-align: center;
+  color: var(--ink);
+}
+summary {
+  cursor: pointer;
+  padding: 5px 2px;
+  font-size: 13px;
+}
+.run {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--hairline);
+  overflow-wrap: anywhere;
+}
+.run button {
+  margin-top: 12px;
+}
+dialog {
+  color: var(--ink);
+  background: var(--elevated);
+  padding: 20px;
+  width: min(92%, 420px);
+  border: 0;
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-pop);
+  overflow-wrap: anywhere;
+}
+dialog[open] {
+  animation: enter 0.15s ease-out;
+}
+dialog::backdrop {
+  background: var(--scrim);
+}
+dialog h2 {
+  margin-top: 0;
+}
+.form-body {
+  display: grid;
+  gap: 12px;
+}
+.form-body .bar label {
+  flex: 1;
+}
+.error {
+  color: color-mix(in srgb, var(--danger) 72%, var(--ink-strong));
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+output {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 86%;
+  width: max-content;
+  background: var(--elevated);
+  box-shadow: var(--shadow-pop);
+  border-radius: var(--r-md);
+  padding: 9px 14px;
+  font-size: 13px;
+}
+.btn {
+  transition:
+    background-color 0.14s,
+    transform 0.12s;
+  min-height: 30px;
+}
+.btn.primary {
+  background: var(--blue-hover);
+}
+:root[data-theme="dark"] .btn.primary {
+  color: var(--shell);
+}
+.btn:active {
+  transform: translateY(1px);
+}
+@keyframes enter {
+  from {
+    opacity: 0.4;
+    transform: translateY(3px);
+  }
+}
+@media (max-width: 460px) {
+  main {
+    padding-top: 14px;
+  }
+  nav {
+    gap: 2px;
+  }
+  .btn {
+    padding: 0 9px;
+  }
+  nav .btn {
+    padding: 0 7px;
+  }
+  .record .grow {
+    flex-basis: 100%;
+  }
+  .filters {
+    gap: 6px;
+  }
+  .filters select {
+    padding-inline: 5px;
+  }
+}
+@media (max-width: 275px) {
+  header {
+    flex-wrap: wrap;
+  }
+  #switch {
+    max-width: 100%;
+  }
+  .filters input.grow {
+    flex: 1 1 100%;
+  }
+  .bar {
+    max-width: 100%;
+  }
+  .form-body,
+  .field {
+    min-width: 0;
+  }
+  dialog {
+    padding: 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Preserve Air's hierarchy on both paper and inset surfaces. */
+main {
+  --secondary: color-mix(in srgb, var(--ink-2) 60%, var(--ink));
+}
+main .btn.ghost,
+main .graph-list-head,
+main .graph-count,
+main .graph-join,
+main .graph-weight-tag,
+main .inset-label,
+main .settings-meta,
+main .settings-hint,
+main .graph-empty-sub {
+  color: var(--secondary);
+}
+main .graph-weight {
+  fill: var(--secondary);
+}
+main input::placeholder,
+main .settings-field input::placeholder {
+  color: var(--secondary);
+  opacity: 1;
+}
+main nav .btn[aria-current="page"] {
+  color: var(--ink-strong);
+  background: var(--selected);
+  font-weight: 600;
+}
+main :focus-visible,
+main .field :focus-visible,
+main .settings-field :focus-visible {
+  outline: 2px solid var(--blue-hover);
+  outline-offset: 2px;
+}
+main .settings-meta {
+  display: flex;
+  gap: 2px 14px;
+  flex-wrap: wrap;
+}
+main .settings-meta span {
+  white-space: nowrap;
+}
+main .btn.danger {
+  color: color-mix(in srgb, var(--danger) 68%, var(--ink-strong));
+}

@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="referrer" content="no-referrer" />
+  <title>长期记忆</title>
+  <a href="http://127.0.0.1:47863/#settings">打开本机记忆面板</a>
+  <script>
+    const to = new URL(document.querySelector("a").href);
+    const params = new URLSearchParams(location.search);
+    for (const name of ["theme", "uiStyle"]) {
+      if (params.has(name)) to.searchParams.set(name, params.get(name));
+    }
+    location.replace(to.href);
+  </script>
+</html>

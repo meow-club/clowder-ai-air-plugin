@@ -1,0 +1,130 @@
+.graph-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.graph-svg {
+  display: block;
+  width: 100%;
+  max-width: 380px;
+  height: auto;
+  margin-inline: auto;
+}
+.graph-node {
+  cursor: pointer;
+  outline: none;
+}
+.graph-pill {
+  fill: var(--subtle);
+  stroke: var(--hairline-strong);
+  stroke-width: 1;
+}
+.graph-pill.is-center {
+  fill: color-mix(in srgb, var(--blue) 10%, var(--paper));
+  stroke: var(--blue);
+  stroke-width: 1.4;
+}
+.graph-node:hover .graph-pill,
+.graph-node:focus-visible .graph-pill {
+  fill: var(--blue-tint);
+  stroke: var(--blue);
+  stroke-width: 2.4;
+}
+.graph-edge {
+  stroke: var(--ink-3);
+  stroke-linecap: round;
+}
+.graph-label,
+.graph-weight {
+  font-family: var(--font-body);
+  pointer-events: none;
+}
+.graph-label {
+  fill: var(--ink);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.graph-label.is-center {
+  fill: var(--ink-strong);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.graph-weight {
+  fill: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.graph-relations {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.graph-list-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+.graph-count {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.graph-list {
+  min-width: 0;
+}
+.inset-row.graph-rel {
+  height: auto;
+  min-height: 40px;
+  padding: 7px 13px;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.graph-pair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 4px;
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.graph-entity.btn.btn-sm {
+  height: auto;
+  min-height: 26px;
+  max-width: 100%;
+  padding: 2px 6px;
+  white-space: normal;
+  text-align: left;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.graph-join {
+  color: var(--ink-2);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.graph-weight-tag {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.graph-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 20px 14px;
+  text-align: center;
+}
+.graph-empty-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-strong);
+}
+.graph-empty-sub {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ink-2);
+}

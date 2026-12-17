@@ -1,0 +1,9 @@
+node_modules/
+dist/
+web/fonts/
+air-memory
+air-memory.exe
+*.test
+*.sqlite*
+*.token
+model.json

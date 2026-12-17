@@ -4,6 +4,12 @@
   "description": "Official & custom CLI harness plugins for Clowder-L (iCode, CodeAgent, Relay Agent).",
   "plugins": [
     {
+      "id": "air-memory",
+      "path": "plugins/air-memory",
+      "name": "长期记忆",
+      "description": "Bundled automatic recall, extraction, Auto Dream and four MCP memory tools."
+    },
+    {
       "id": "icode",
       "path": "plugins/icode",
       "name": "iCode",

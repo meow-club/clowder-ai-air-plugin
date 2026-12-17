@@ -1,0 +1,2 @@
+# Embedded web assets and schema must have identical bytes on every build host.
+* text=auto eol=lf

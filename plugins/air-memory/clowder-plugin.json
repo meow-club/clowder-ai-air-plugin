@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 2,
+  "id": "air-memory",
+  "kind": "extension",
+  "version": "1.0.0",
+  "name": "长期记忆",
+  "description": "自动提炼、召回和整理项目与成员记忆，提供带审计的 Auto Dream 与 MCP 四工具。",
+  "bundledDefault": true,
+  "capabilities": ["ui-slot", "mcp-server"],
+  "uiSlots": [
+    { "slot": "sidebar_nav", "title": "长期记忆", "entry": "memory.html" },
+    { "slot": "settings_tab", "title": "记忆设置", "entry": "settings.html" }
+  ],
+  "mcpServers": [
+    {
+      "name": "memory",
+      "transport": "http",
+      "command": ["air-memory", "serve"],
+      "url": "http://127.0.0.1:47863/mcp",
+      "scopes": ["global", "project", "agent"]
+    }
+  ],
+  "hooks": ["turn.before", "turn.after", "topic.sealed"]
+}

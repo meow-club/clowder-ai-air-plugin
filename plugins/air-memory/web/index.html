@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>长期记忆 · Air</title>
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="primitives.css" />
+    <link rel="stylesheet" href="fonts/index.css" />
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="settings.css" />
+    <link rel="stylesheet" href="graph.css" />
+    <script defer src="settings.js"></script>
+    <script defer src="graph.js"></script>
+    <script defer src="memories.js"></script>
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>长期记忆</h1>
+        <button class="btn subtle" id="switch" hidden></button>
+      </header>
+      <form id="unlock">
+        <h2>解锁记忆面板</h2>
+        <p>
+          请选择插件数据目录中的
+          <code>air-memory/admin.token</code>，或粘贴其中的管理令牌。关闭页面后需要重新解锁。
+        </p>
+        <div class="bar">
+          <input
+            type="password"
+            aria-label="管理令牌"
+            autocomplete="off"
+            id="key"
+            placeholder="管理令牌"
+            required
+          />
+          <button class="btn primary">解锁</button>
+          <button type="button" class="btn subtle" id="choose">选择文件</button>
+          <input hidden type="file" id="keyFile" accept=".token" />
+        </div>
+        <p role="alert" class="error"></p>
+      </form>
+      <nav hidden aria-label="记忆管理"></nav>
+      <section id="view" aria-live="polite"></section>
+      <dialog aria-labelledby="dialog-heading"></dialog>
+      <output role="status" hidden></output>
+    </main>
+  </body>
+</html>
