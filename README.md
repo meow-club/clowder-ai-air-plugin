@@ -1,6 +1,6 @@
 # Clowder Plugins
 
-External CLI harness plugin collection for [Clowder-L](https://github.com/meow-club/clowder-ai-air).
+External CLI harnesses and standalone extensions for [Clowder Air](https://github.com/meow-club/clowder-ai-air).
 
 ## Included Plugins
 
@@ -9,6 +9,38 @@ External CLI harness plugin collection for [Clowder-L](https://github.com/meow-c
 | **iCode** | `icode` | ACP (`icode acp --approval bypass`) | `models/*.yaml` discovery, BYOK API Provider sync, isolated runtime |
 | **CodeAgent** | `codeagent` | ACP (`codeagent --acp`) | DevUC OAuth isolated login, enterprise cache model probe, multi-account |
 | **Relay Agent** | `relay` | ACP (`relay-acp`) | W3 OAuth isolated login, `config.json` model probe, multi-account |
+| [快捷用语](plugins/quick-phrases) | `quick-phrases` | Manifest v2 · composer_toolbar | Search, organize and insert text into the current draft |
+| [GenOffice](plugins/genoffice) | `genoffice` | Manifest v2 · content provider | Offline DOCX, PPTX and XLSX previews and tracked DOCX copies |
+
+### Manifest v2 extensions
+
+Use a host with Manifest v2 support. Each directory ships its own manifest,
+self-contained HTML entry and font license. Install only the IDs you want.
+
+```sh
+clowder plugin install meow-club/clowder-ai-air-plugin --only quick-phrases,genoffice
+```
+
+No build or background process is needed at runtime. To rebuild the committed
+entries from source, use Node 24 and a local Chromium browser. Set `CHROME_PATH`
+to the browser executable if necessary. The browser tests intercept all requests.
+
+```sh
+npm ci
+npm run build
+npm test
+# Or build and test just one surface
+npm --prefix plugins/genoffice run build
+npm --prefix plugins/genoffice test
+```
+
+The build in `scripts/build-plugin.mjs` bundles each page separately. The
+iframe cannot import CSS from the parent. `scripts/tier1/tokens.css` and the
+selected controls in `primitives.css` come from Air's `web/src/styles`.
+When refreshing those styles, check the host theme and UI style query parameters,
+light and dark mode, keyboard focus, and the smallest supported split pane.
+The embedded Noto Sans SC Variable subset covers UI text. Other glyphs use
+local fonts.
 
 ## Install & Update
 

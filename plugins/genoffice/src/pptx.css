@@ -1,0 +1,533 @@
+/* Read-only PPTX preview. UI colors, type and surfaces come from host tokens.
+ * Slide content colors are applied inline from the document itself. */
+
+.pptx-view {
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.pptx-view [hidden] {
+  display: none !important;
+}
+
+.pptx-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.pptx-bar {
+  flex: none;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--scene-bg);
+}
+
+.pptx-pager {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+
+.pptx-view .icon-btn {
+  width: 30px;
+  height: 30px;
+  color: var(--ink-2);
+}
+
+.pptx-view .icon-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--ink-strong);
+}
+
+.pptx-view .icon-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pptx-view button:focus-visible {
+  outline: 2px solid var(--blue-hover);
+  outline-offset: 1px;
+}
+
+.pptx-view .btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pptx-page {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.pptx-page-prefix {
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.pptx-page-input {
+  width: 42px;
+  height: 30px;
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--r-sm);
+  background: var(--paper);
+  color: var(--ink-strong);
+  box-shadow: var(--shadow-island);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.pptx-page-input:focus-visible {
+  outline: 2px solid var(--blue-hover);
+  outline-offset: 1px;
+}
+
+.pptx-page-input[aria-invalid="true"] {
+  outline: 2px solid var(--danger);
+  outline-offset: 1px;
+}
+
+.pptx-page-input:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pptx-page-total {
+  font-size: 12.5px;
+  color: var(--ink-2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.pptx-page-error {
+  flex-basis: 100%;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.pptx-bar-end {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.pptx-outline-toggle {
+  gap: 5px;
+  color: var(--ink-2);
+}
+
+.pptx-bar-end .pptx-outline-toggle:hover:not(:disabled) {
+  color: var(--ink-strong);
+}
+
+.pptx-body {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  gap: 12px;
+  padding: 12px;
+}
+
+.pptx-outline {
+  flex: 0 0 244px;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 6px 8px 8px;
+  overflow: hidden;
+}
+
+.pptx-outline-heading {
+  flex: none;
+  margin: 0;
+  padding: 2px 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.pptx-outline-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0 2px 0 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.pptx-outline-item {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pptx-outline-item:hover {
+  background: var(--hover);
+  color: var(--ink-strong);
+}
+
+.pptx-outline-item.is-active {
+  background: var(--selected);
+  color: var(--ink-strong);
+}
+
+.pptx-outline-item:focus-visible {
+  outline: 2px solid var(--blue-hover);
+  outline-offset: -2px;
+}
+
+.pptx-outline-num {
+  flex: none;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+  background: var(--hover);
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pptx-outline-item.is-active .pptx-outline-num {
+  background: var(--paper);
+  color: var(--ink-strong);
+}
+
+.pptx-outline-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pptx-outline-title {
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.pptx-outline-item.is-active .pptx-outline-title {
+  font-weight: 600;
+}
+
+.pptx-outline-line {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.pptx-outline-error {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--danger);
+}
+
+.pptx-outline-more {
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+.pptx-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  padding: 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--r-md);
+  background: var(--scene-bg);
+}
+
+.pptx-stage:focus-visible {
+  outline: 2px solid var(--blue-hover);
+  outline-offset: -2px;
+}
+
+.pptx-stage-col {
+  margin: auto;
+  flex: none;
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.pptx-frame {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  border-radius: var(--r-sm);
+  background: var(--paper);
+  box-shadow: var(--shadow-island);
+}
+
+.pptx-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: top left;
+  overflow: hidden;
+  line-height: 1.25;
+}
+
+.pptx-empty-note {
+  margin: 0;
+  padding: 5px 10px;
+  border-radius: var(--r-sm);
+  background: var(--paper);
+  color: var(--ink-2);
+  font-size: 12.5px;
+  box-shadow: var(--shadow-island);
+}
+
+.pptx-slide-error,
+.pptx-empty-state {
+  margin: auto;
+  max-width: 420px;
+  min-width: 0;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  text-align: left;
+}
+
+.pptx-slide-error h2,
+.pptx-empty-state h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink-strong);
+  overflow-wrap: anywhere;
+}
+
+.pptx-slide-error p,
+.pptx-empty-state p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+/* ---- slide content (coordinates and sizes are inline) ---- */
+
+.pptx-group,
+.pptx-shape,
+.pptx-pic,
+.pptx-pic-missing,
+.pptx-table-wrap,
+.pptx-connector,
+.pptx-unsupported {
+  position: absolute;
+}
+
+.pptx-shape,
+.pptx-pic,
+.pptx-pic-missing,
+.pptx-table-wrap,
+.pptx-connector,
+.pptx-unsupported {
+  transform-origin: center center;
+}
+
+.pptx-group {
+  transform-origin: center center;
+}
+
+.pptx-geom {
+  position: absolute;
+  inset: 0;
+}
+
+.pptx-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+.pptx-text.is-cell {
+  position: static;
+  inset: auto;
+  display: block;
+}
+
+.pptx-p {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pptx-p.has-bullet {
+  display: flex;
+  align-items: flex-start;
+}
+
+.pptx-bullet {
+  flex: none;
+  min-width: 1.2em;
+  white-space: pre;
+  user-select: none;
+}
+
+.pptx-p-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.pptx-pic {
+  display: block;
+  object-fit: fill;
+  user-select: none;
+}
+
+.pptx-pic-missing,
+.pptx-unsupported {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.35;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.pptx-table {
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 14px;
+}
+
+.pptx-td {
+  padding: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  vertical-align: top;
+}
+
+.pptx-td.is-empty {
+  padding: 0;
+}
+
+.pptx-connector svg {
+  display: block;
+  overflow: visible;
+}
+
+@media (max-width: 720px) {
+  .pptx-bar {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+
+  .pptx-body {
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px;
+  }
+
+  .pptx-outline {
+    flex: none;
+    width: 100%;
+    max-height: 32vh;
+    padding: 6px 5px 6px 7px;
+  }
+
+  .pptx-stage {
+    padding: 10px;
+  }
+}
+
+@media (max-width: 400px) {
+  .pptx-bar {
+    padding: 6px;
+  }
+
+  .pptx-body {
+    padding: 6px;
+  }
+
+  .pptx-stage {
+    padding: 6px;
+  }
+
+  .pptx-page-input {
+    width: 38px;
+  }
+
+  .pptx-go {
+    padding: 0 9px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pptx-view * {
+    scroll-behavior: auto;
+  }
+}

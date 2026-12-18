@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "name": "Clowder Plugins",
-  "description": "Official & custom CLI harness plugins for Clowder-L (iCode, CodeAgent, Relay Agent).",
+  "description": "Clowder Air CLI harnesses and standalone extension plugins.",
   "plugins": [
     {
       "id": "icode",
@@ -20,6 +20,18 @@
       "path": "plugins/relay",
       "name": "Relay Agent",
       "description": "Relay Agent ACP harness (relay-acp) with W3 OAuth and config.json model discovery."
+    },
+    {
+      "id": "quick-phrases",
+      "path": "plugins/quick-phrases",
+      "name": "快捷用语",
+      "description": "按分类管理和搜索常用语，插入当前草稿。"
+    },
+    {
+      "id": "genoffice",
+      "path": "plugins/genoffice",
+      "name": "GenOffice",
+      "description": "离线阅读 Word、PowerPoint 和 Excel，另存带修订的 DOCX 副本。"
     }
   ]
 }
