@@ -60,7 +60,12 @@ function exporter(original) {
   }
 }
 
+let disposePreview
 async function openDocument() {
+  disposePreview?.()
+  disposePreview = undefined
+  header.hidden = false
+  viewer.removeAttribute('aria-label')
   viewer.replaceChildren()
   status.textContent = '正在读取…'
   viewer.setAttribute('aria-busy', 'true')
@@ -80,7 +85,12 @@ async function openDocument() {
     title.title = title.textContent = file.name
     const pkg = await readPackage(new Uint8Array(file.bytes))
     const render = { docx: renderDocx, pptx: renderPptx, xlsx: renderXlsx }[ext]
-    render(pkg, viewer, ext === 'docx' ? exporter(file.sha256) : undefined)
+    disposePreview = render(pkg, viewer, ext === 'docx' ? exporter(file.sha256) : undefined)
+    if (ext === 'pptx') {
+      // The host already shows the file name above the preview.
+      header.hidden = true
+      viewer.setAttribute('aria-label', file.name + '（只读）')
+    }
     status.textContent = ext === 'docx' ? '仅导出副本' : '只读'
     viewer.dataset.format = ext
   } catch (e) {

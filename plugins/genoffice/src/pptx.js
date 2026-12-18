@@ -1250,6 +1250,27 @@ function loadPresentation(pkg) {
   }
   return { presPath, slideCx, slideCy, slides }
 }
+function speakerNotes(pkg, slidePath, rels) {
+  const path = findRelPath(pkg, slidePath, rels, 'notesSlide')
+  const root = path && safeXml(pkg, path)?.documentElement
+  if (root?.localName !== 'notes') return ''
+  const tree = childNamed(childNamed(root, 'cSld'), 'spTree')
+  const lines = []
+  for (const shape of tree?.children ?? []) {
+    // Slide image, date, footer and automatic page number are not speaker text.
+    if (shape.localName !== 'sp' || getPlaceholder(shape)?.type !== 'body') continue
+    for (const para of childNamed(shape, 'txBody')?.children ?? []) {
+      if (para.localName !== 'p') continue
+      let line = ''
+      for (const run of para.children) {
+        if (run.localName === 'br') line += '\n'
+        if (run.localName === 'r' || run.localName === 'fld') line += childNamed(run, 't')?.textContent ?? ''
+      }
+      lines.push(line)
+    }
+  }
+  return lines.join('\n').trim()
+}
 function parseSlide(pkg, slidePath, slideCx, slideCy, cache, index, counts) {
   if (!slidePath) fail('幻灯片文件缺失，无法预览。')
   const doc = pkg.xml(slidePath)
@@ -1293,7 +1314,7 @@ function parseSlide(pkg, slidePath, slideCx, slideCy, cache, index, counts) {
   if (!bg) bg = { color: DOC_FALLBACK_BG, image: null }
   const cSldName = (cSld?.getAttribute('name') || '').replace(/\s+/g, ' ').trim()
   const title = ctx.titleCandidate?.text || clampPreview(cSldName, 160) || '第 ' + (index + 1) + ' 页'
-  return { nodes, bg, title, outlineLines: ctx.outlineLines.slice(0, MAX_OUTLINE_LINES) }
+  return { nodes, bg, title, notes: speakerNotes(pkg, slidePath, rels), outlineLines: ctx.outlineLines.slice(0, MAX_OUTLINE_LINES) }
 }
 
 // ---------- DOM rendering ----------
@@ -1654,17 +1675,21 @@ export function renderPptx(pkg, root) {
   const view = make('section', 'pptx-view')
   view.setAttribute('aria-label', 'PowerPoint 演示文稿预览')
   const bar = make('header', 'pptx-bar')
+  function control(label, paths, className = '') {
+    const btn = make('button', 'icon-btn ' + className)
+    btn.type = 'button'
+    btn.title = label
+    btn.setAttribute('aria-label', label)
+    btn.append(icon(paths))
+    return btn
+  }
+  const outlineToggle = control('缩略图', ['M3 4h18v16H3z', 'M9 4v16'], 'pptx-outline-toggle')
+  outlineToggle.setAttribute('aria-controls', 'pptx-outline')
   const pager = make('div', 'pptx-pager')
   pager.setAttribute('role', 'group')
   pager.setAttribute('aria-label', '幻灯片翻页')
-  const prevBtn = make('button', 'icon-btn')
-  prevBtn.type = 'button'
-  prevBtn.setAttribute('aria-label', '上一页')
-  prevBtn.title = '上一页'
-  prevBtn.append(icon(['m15 18-6-6 6-6']))
-  const pageWrap = make('div', 'pptx-page')
-  const pagePrefix = make('span', 'pptx-page-prefix', '第')
-  pagePrefix.setAttribute('aria-hidden', 'true')
+  const prevBtn = control('上一页', ['m15 18-6-6 6-6'])
+  const nextBtn = control('下一页', ['m9 18 6-6-6-6'])
   const pageInput = document.createElement('input')
   pageInput.type = 'text'
   pageInput.inputMode = 'numeric'
@@ -1673,42 +1698,48 @@ export function renderPptx(pkg, root) {
   pageInput.className = 'pptx-page-input'
   pageInput.setAttribute('aria-label', '跳转到页码')
   const pageTotal = make('span', 'pptx-page-total')
-  pageWrap.append(pagePrefix, pageInput, pageTotal)
-  const goBtn = make('button', 'btn subtle pptx-go', '跳转')
-  goBtn.type = 'button'
-  const nextBtn = make('button', 'icon-btn')
-  nextBtn.type = 'button'
-  nextBtn.setAttribute('aria-label', '下一页')
-  nextBtn.title = '下一页'
-  nextBtn.append(icon(['m9 18 6-6-6-6']))
+  const goBtn = control('跳转', ['M20 5v10H4m6-6-6 6 6 6'], 'pptx-go')
   const pageError = make('span', 'pptx-page-error')
   pageError.id = 'pptx-page-error'
   pageError.setAttribute('role', 'status')
   pageError.hidden = true
   pageInput.setAttribute('aria-describedby', 'pptx-page-error')
-  pager.append(prevBtn, pageWrap, goBtn, nextBtn, pageError)
-  const barEnd = make('div', 'pptx-bar-end')
-  const outlineToggle = make('button', 'btn ghost pptx-outline-toggle')
-  outlineToggle.type = 'button'
-  outlineToggle.setAttribute('aria-controls', 'pptx-outline')
-  outlineToggle.title = '文字大纲'
-  outlineToggle.append(icon(['M8 6h13', 'M8 12h13', 'M8 18h13', 'M3 6h.01', 'M3 12h.01', 'M3 18h.01']))
-  outlineToggle.append(make('span', null, '大纲'))
-  barEnd.append(outlineToggle)
-  bar.append(pager, barEnd)
+  pager.append(prevBtn, pageInput, pageTotal, goBtn, nextBtn)
+  const zoom = make('div', 'pptx-zoom')
+  const minus = control('缩小', ['M5 12h14'])
+  const plus = control('放大', ['M5 12h14', 'M12 5v14'])
+  const fit = control('适应窗口', ['M8 4H3v5m13-5h5v5M3 15v5h5m13-5v5h-5'], 'pptx-fit')
+  const percent = make('span', 'pptx-percent')
+  fit.append(make('span', 'pptx-fit-label', '适应窗口'), percent)
+  zoom.append(minus, fit, plus)
+  const modes = make('div', 'pptx-modes')
+  const grid = control('网格总览', ['M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z'])
+  const play = control('演示模式', ['M5 3 20 12 5 21Z'], 'pptx-play')
+  play.append(make('span', null, '演示'))
+  play.title = document.fullscreenEnabled ? '从当前页全屏演示' : '从当前页在面板内演示'
+  modes.append(grid, play)
+  bar.append(outlineToggle, pager, zoom, modes, pageError)
 
   const body = make('div', 'pptx-body')
-  const outline = make('aside', 'inset-group pptx-outline')
+  const outline = make('aside', 'pptx-outline')
   outline.id = 'pptx-outline'
-  outline.setAttribute('aria-label', '文字大纲')
-  outline.append(make('h2', 'pptx-outline-heading', '文字大纲'))
+  outline.setAttribute('aria-label', '幻灯片缩略图')
   const outlineList = make('ol', 'pptx-outline-list')
   outline.append(outlineList)
+  const detail = make('div', 'pptx-detail')
+  const notes = make('details', 'pptx-notes')
+  const summary = make('summary', null, '演讲者备注')
+  summary.prepend(icon(['m9 18 6-6-6-6']))
+  const notesText = make('div', 'pptx-notes-text')
+  notes.append(summary, notesText)
+  const exit = control('退出演示', ['M6 6l12 12M6 18 18 6'], 'pptx-exit')
+  exit.prepend(make('span', null, 'Esc 退出'))
   const stage = make('div', 'pptx-stage')
   stage.tabIndex = 0
   stage.setAttribute('role', 'region')
   stage.setAttribute('aria-label', '幻灯片画布')
-  body.append(outline, stage)
+  detail.append(stage, notes, exit)
+  body.append(outline, detail)
   view.append(bar, body)
 
   const liveStatus = make('div', 'pptx-sr')
@@ -1719,7 +1750,10 @@ export function renderPptx(pkg, root) {
 
   const state = {
     active: 0,
-    outlineOpen: window.matchMedia('(min-width: 721px)').matches,
+    outlineOpen: null,
+    mode: 'single',
+    zoom: null,
+    scale: 1,
     currentFrame: null,
     currentCanvas: null,
     currentNote: null,
@@ -1736,49 +1770,90 @@ export function renderPptx(pkg, root) {
     pageError.textContent = message
     pageError.hidden = false
   }
+  function canvasFor(slide) {
+    const canvas = make('div', 'pptx-canvas')
+    canvas.style.width = Wpx + 'px'
+    canvas.style.height = Hpx + 'px'
+    applyBackground(canvas, slide.bg)
+    renderSlideNodes(canvas, slide.nodes)
+    return canvas
+  }
+  // The rail and overview share one list. Only nearby thumbnails need slide DOM.
+  const thumbSize = new ResizeObserver(entries => {
+    for (const { target, contentRect } of entries) {
+      if (target.firstChild) target.firstChild.style.transform = 'scale(' + contentRect.width / Wpx + ')'
+    }
+  })
+  const visibility = new IntersectionObserver(entries => {
+    for (const { target, isIntersecting, boundingClientRect } of entries) {
+      if (isIntersecting) {
+        // Set the initial scale before painting, even on fast scrolls.
+        if (!target.firstChild) {
+          const canvas = canvasFor(slides[target.dataset.index])
+          canvas.style.transform = 'scale(' + boundingClientRect.width / Wpx + ')'
+          target.append(canvas)
+        }
+        thumbSize.observe(target)
+      } else {
+        thumbSize.unobserve(target)
+        target.replaceChildren()
+      }
+    }
+  }, { root: outline, rootMargin: '160px' })
   function buildOutline() {
-    outlineList.replaceChildren()
-    outlineButtons.length = 0
     slides.forEach((slide, index) => {
-      const li = document.createElement('li')
+      const li = make('li')
       const btn = make('button', 'pptx-outline-item')
       btn.type = 'button'
+      btn.title = slide.title
       const num = make('span', 'pptx-outline-num', String(index + 1))
-      const main = make('span', 'pptx-outline-main')
-      main.append(make('span', 'pptx-outline-title', slide.title))
+      const thumb = make('span', 'pptx-thumb')
+      thumb.style.aspectRatio = Wpx + ' / ' + Hpx
       if (slide.error) {
-        main.append(make('span', 'pptx-outline-error', '无法读取'))
+        thumb.append(make('span', 'pptx-outline-error', '无法读取'))
       } else {
-        const extras = slide.outlineLines.filter(line => line && line !== slide.title)
-        const shown = extras.slice(0, 4)
-        for (const line of shown) main.append(make('span', 'pptx-outline-line', line))
-        if (extras.length > shown.length) {
-          main.append(make('span', 'pptx-outline-more', '另有 ' + (extras.length - shown.length) + ' 段'))
-        }
+        thumb.dataset.index = index
+        thumb.setAttribute('aria-hidden', 'true')
+        visibility.observe(thumb)
       }
-      btn.append(num, main)
-      btn.addEventListener('click', () => goTo(index))
+      const text = make('span', 'pptx-outline-description')
+      text.append(make('span', 'pptx-outline-title', slide.title))
+      for (const line of slide.outlineLines.filter(line => line !== slide.title).slice(0, 4)) {
+        text.append(make('span', 'pptx-outline-line', line))
+      }
+      btn.append(num, thumb, text)
+      btn.onclick = () => {
+        const fromGrid = state.mode === 'grid'
+        state.mode = 'single'
+        goTo(index)
+        if (fromGrid) stage.focus({ preventScroll: true })
+      }
       li.append(btn)
       outlineList.append(li)
       outlineButtons.push(btn)
     })
   }
   function measure() {
-    if (!stage.isConnected || !state.currentFrame || !state.currentCanvas) return
+    if (state.mode === 'grid' || !stage.isConnected || !state.currentFrame || !state.currentCanvas) return
     const style = getComputedStyle(stage)
     const padX = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)
     const padY = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)
-    let availW = Math.max(1, stage.clientWidth - (Number.isFinite(padX) ? padX : 0))
+    const availW = Math.max(1, stage.clientWidth - (Number.isFinite(padX) ? padX : 0))
     let availH = Math.max(1, stage.clientHeight - (Number.isFinite(padY) ? padY : 0))
-    if (state.currentNote && state.currentNote.isConnected) {
+    if (state.currentNote && state.mode !== 'show') {
       availH = Math.max(1, availH - state.currentNote.offsetHeight - 8)
     }
-    const scale = Math.max(0.02, Math.min(availW / Wpx, availH / Hpx, 1.25))
+    const auto = Math.min(availW / Wpx, availH / Hpx)
+    const scale = state.mode === 'show' || state.zoom === null ? auto : state.zoom / 100
+    percent.textContent = Math.round(scale * 100) + '%'
+    fit.setAttribute('aria-description', '当前缩放 ' + percent.textContent)
+    minus.disabled = scale <= 0.1
+    plus.disabled = scale >= 4
+    fit.setAttribute('aria-pressed', String(state.zoom === null))
     state.currentFrame.style.width = (Wpx * scale).toFixed(2) + 'px'
     state.currentFrame.style.height = (Hpx * scale).toFixed(2) + 'px'
     state.currentCanvas.style.transform = 'scale(' + scale.toFixed(5) + ')'
-    state.currentCanvas.style.setProperty('--pptx-scale', scale.toFixed(5))
-    view.dataset.scale = scale.toFixed(4)
+    state.scale = scale
   }
   let measureFrame = 0
   function scheduleMeasure() {
@@ -1794,7 +1869,7 @@ export function renderPptx(pkg, root) {
     box.append(make('h2', null, '第 ' + (index + 1) + ' 页无法读取'))
     box.append(make('p', 'pptx-slide-error-msg', slide.error))
     box.append(make('p', 'pptx-slide-error-hint',
-      slides.length > 1 ? '可使用上一页、下一页或文字大纲查看其他页。' : '请检查文件内容后重新打开。'))
+      slides.length > 1 ? '可使用上一页、下一页或缩略图查看其他页。' : '请检查文件内容后重新打开。'))
     return box
   }
   function buildEmptyState() {
@@ -1805,6 +1880,9 @@ export function renderPptx(pkg, root) {
   }
   function renderActiveSlide() {
     stage.replaceChildren()
+    stage.scrollTo(0, 0)
+    notesText.textContent = slides[state.active]?.notes || ''
+    notes.scrollTop = 0
     state.currentFrame = null
     state.currentCanvas = null
     state.currentNote = null
@@ -1819,11 +1897,7 @@ export function renderPptx(pkg, root) {
     }
     const col = make('div', 'pptx-stage-col')
     const frame = make('div', 'pptx-frame')
-    const canvas = make('div', 'pptx-canvas')
-    canvas.style.width = Wpx.toFixed(2) + 'px'
-    canvas.style.height = Hpx.toFixed(2) + 'px'
-    applyBackground(canvas, slide.bg)
-    renderSlideNodes(canvas, slide.nodes)
+    const canvas = canvasFor(slide)
     frame.append(canvas)
     col.append(frame)
     if (!slide.nodes.length) {
@@ -1835,7 +1909,6 @@ export function renderPptx(pkg, root) {
     state.currentFrame = frame
     state.currentCanvas = canvas
     measure()
-    requestAnimationFrame(() => { if (state.currentFrame === frame) measure() })
   }
   function updateChrome() {
     const total = slides.length
@@ -1843,7 +1916,8 @@ export function renderPptx(pkg, root) {
     nextBtn.disabled = total === 0 || state.active >= total - 1
     pageInput.disabled = total === 0
     goBtn.disabled = total === 0
-    outlineToggle.disabled = total === 0
+    grid.disabled = play.disabled = total === 0
+    syncMode()
     pageInput.value = total ? String(state.active + 1) : ''
     pageTotal.textContent = total ? '/ ' + total + ' 页' : '/ 0 页'
     outlineButtons.forEach((btn, index) => {
@@ -1863,9 +1937,14 @@ export function renderPptx(pkg, root) {
     const activeEl = document.activeElement
     state.active = next
     clearPageError()
-    renderActiveSlide()
     updateChrome()
-    if ((activeEl === prevBtn && prevBtn.disabled) || (activeEl === nextBtn && nextBtn.disabled)) stage.focus()
+    if (state.mode !== 'grid') renderActiveSlide()
+    revealCurrent()
+    const pagerDisabled = (activeEl === prevBtn && prevBtn.disabled) || (activeEl === nextBtn && nextBtn.disabled)
+    if (outline.contains(activeEl) || pagerDisabled) {
+      const target = state.mode === 'grid' || outline.contains(activeEl) ? outlineButtons[state.active] : stage
+      target.focus({ preventScroll: true })
+    }
   }
   function applyPageInput() {
     if (!slides.length) return
@@ -1881,15 +1960,111 @@ export function renderPptx(pkg, root) {
       return
     }
     clearPageError()
-    if (number !== state.active + 1) goTo(number - 1)
-    else pageInput.value = String(state.active + 1)
+    state.mode = 'single'
+    goTo(number - 1)
+  }
+
+  const narrow = matchMedia('(max-width: 640px)')
+  function syncMode() {
+    const showing = state.mode === 'show'
+    const overview = state.mode === 'grid'
+    const slide = slides[state.active]
+    view.dataset.mode = state.mode
+    bar.hidden = showing
+    exit.hidden = !showing
+    detail.hidden = overview
+    notes.hidden = showing || !slide?.notes
+    zoom.hidden = overview || !slide || !!slide.error
+    grid.setAttribute('aria-pressed', String(overview))
+    outlineToggle.disabled = overview || !slide
+    outline.hidden = showing || !slide || (!overview && !(state.outlineOpen ?? !narrow.matches))
+    outlineToggle.setAttribute('aria-expanded', String(!outline.hidden && !overview))
+    scheduleMeasure()
+  }
+  function revealCurrent() {
+    if (!outline.hidden) outlineButtons[state.active]?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }
+  function onWidthChange() {
+    if (state.mode !== 'show') state.outlineOpen = null
+    syncMode()
+    revealCurrent()
+  }
+  narrow.addEventListener('change', onWidthChange)
+  outlineToggle.onclick = () => {
+    state.outlineOpen = outline.hidden
+    syncMode()
+    revealCurrent()
+  }
+  grid.onclick = () => {
+    if (state.mode === 'grid') {
+      state.mode = 'single'
+      goTo(state.active)
+      stage.focus({ preventScroll: true })
+      return
+    }
+    state.mode = 'grid'
+    goTo(state.active)
+    outlineButtons[state.active].focus({ preventScroll: true })
+  }
+  function setZoom(value) {
+    state.zoom = value
+    measure()
+    stage.scrollTo((stage.scrollWidth - stage.clientWidth) / 2, (stage.scrollHeight - stage.clientHeight) / 2)
+  }
+  function stepZoom(delta) {
+    const current = state.zoom ?? Math.round(state.scale * 100)
+    setZoom(clamp(current + delta, 10, 400))
+  }
+  minus.onclick = () => stepZoom(-10)
+  plus.onclick = () => stepZoom(10)
+  fit.onclick = () => setZoom(null)
+
+  let hideExit
+  function showExit() {
+    clearTimeout(hideExit)
+    exit.classList.remove('is-idle')
+    hideExit = setTimeout(() => exit.classList.add('is-idle'), 2000)
+  }
+  function stopShow() {
+    if (state.mode !== 'show') return
+    state.mode = 'single'
+    clearTimeout(hideExit)
+    if (document.fullscreenElement === view) document.exitFullscreen().catch(() => stage.focus())
+    syncMode()
+    revealCurrent()
+    play.focus({ preventScroll: true })
+  }
+  function onFullscreenChange() {
+    if (!document.fullscreenElement) stopShow()
+    else scheduleMeasure()
+  }
+  document.addEventListener('fullscreenchange', onFullscreenChange)
+  play.onclick = async () => {
+    state.mode = 'show'
+    goTo(state.active)
+    stage.focus({ preventScroll: true })
+    showExit()
+    // Opaque plugin frames cannot grant themselves fullscreen permission.
+    if (document.fullscreenEnabled) {
+      try {
+        await view.requestFullscreen()
+        return
+      } catch {
+        // The browser can also deny an individual request.
+      }
+    }
+    if (state.mode === 'show') liveStatus.textContent = '正在当前面板演示，按 Esc 退出'
+  }
+  exit.onclick = stopShow
+  view.onpointermove = () => { if (state.mode === 'show') showExit() }
+  stage.onclick = () => {
+    if (state.mode === 'show') {
+      stage.focus({ preventScroll: true })
+      if (state.active < slides.length - 1) goTo(state.active + 1)
+    }
   }
 
   buildOutline()
-  if (!slides.length) outline.hidden = true
-  outline.hidden = !state.outlineOpen || !slides.length
-  outlineToggle.setAttribute('aria-expanded', String(Boolean(state.outlineOpen && slides.length)))
-
   prevBtn.addEventListener('click', () => goTo(state.active - 1))
   nextBtn.addEventListener('click', () => goTo(state.active + 1))
   goBtn.addEventListener('click', applyPageInput)
@@ -1905,26 +2080,21 @@ export function renderPptx(pkg, root) {
     }
   })
   pageInput.addEventListener('input', () => { if (!pageError.hidden) clearPageError() })
-  outlineToggle.addEventListener('click', () => {
-    if (!slides.length) return
-    state.outlineOpen = !state.outlineOpen
-    outline.hidden = !state.outlineOpen
-    outlineToggle.setAttribute('aria-expanded', String(state.outlineOpen))
-    scheduleMeasure()
-    if (state.outlineOpen) {
-      const activeItem = outlineButtons[state.active]
-      if (activeItem && activeItem.scrollIntoView) activeItem.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-    }
-  })
   view.addEventListener('keydown', event => {
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return
+    if (event.key === 'Escape' && state.mode !== 'single') {
+      event.preventDefault()
+      if (state.mode === 'grid') grid.click()
+      else stopShow()
+      return
+    }
     const target = event.target
     if (target && typeof target.tagName === 'string' &&
         (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
     if (!slides.length) return
     let next = null
     if (event.key === 'ArrowLeft' || event.key === 'PageUp') next = state.active - 1
-    else if (event.key === 'ArrowRight' || event.key === 'PageDown') next = state.active + 1
+    else if (event.key === 'ArrowRight' || event.key === 'PageDown' || (state.mode === 'show' && event.key === ' ')) next = state.active + 1
     else if (event.key === 'Home') next = 0
     else if (event.key === 'End') next = slides.length - 1
     if (next === null) return
@@ -1933,15 +2103,17 @@ export function renderPptx(pkg, root) {
     if (clamped !== state.active) goTo(clamped)
   })
 
-  if (window.ResizeObserver) {
-    const observer = new ResizeObserver(() => {
-      if (!stage.isConnected) { observer.disconnect(); return }
-      scheduleMeasure()
-    })
-    observer.observe(stage)
-  }
-  window.addEventListener('resize', scheduleMeasure)
-
-  renderActiveSlide()
+  const observer = new ResizeObserver(scheduleMeasure)
+  observer.observe(stage)
   updateChrome()
+  renderActiveSlide()
+  return () => {
+    observer.disconnect()
+    visibility.disconnect()
+    thumbSize.disconnect()
+    cancelAnimationFrame(measureFrame)
+    clearTimeout(hideExit)
+    narrow.removeEventListener('change', onWidthChange)
+    document.removeEventListener('fullscreenchange', onFullscreenChange)
+  }
 }
