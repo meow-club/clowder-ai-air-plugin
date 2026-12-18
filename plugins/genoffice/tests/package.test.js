@@ -10,10 +10,20 @@ const doc =
   '<w:document xmlns:w="' + ns + '"><w:body><w:p><w:r><w:t>周报</w:t></w:r></w:p></w:body></w:document>'
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex')
 
+async function waitForRendered(frame) {
+  await frame.evaluate(async () => {
+    await document.fonts.ready
+    document.querySelector('.docx-app').getBoundingClientRect()
+    await Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => {})))
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  })
+}
+
 test('tracked export rechecks source bytes, needs a work receipt and never takes a path', async (t) => {
   const file = sample({ 'word/document.xml': doc }, 'docx')
   const frame = await withOffice(t, {}, 'docx', { file })
   const page = frame.page()
+  await waitForRendered(frame)
   await frame
     .locator('.docx-page-body .docx-text')
     .first()
@@ -26,8 +36,8 @@ test('tracked export rechecks source bytes, needs a work receipt and never takes
       document.dispatchEvent(new Event('selectionchange'))
     })
   await frame.locator('.docx-input').fill('月报')
-  await frame.getByText('改写所选', { exact: true }).click()
-  const button = frame.getByText('导出修订副本', { exact: true })
+  await frame.getByRole('button', { name: '改写所选', exact: true }).click()
+  const button = frame.getByRole('button', { name: '导出修订副本', exact: true })
   await page.evaluate(() => (window.sourceFile.bytes = 'AQID'))
   await button.click()
   await frame.getByText(/原件已变化/).waitFor()

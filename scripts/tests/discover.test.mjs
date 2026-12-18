@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { validateManifest } from '../discover.mjs'
 
 test('v2 discovery never invents an ACP capability or accepts unsafe entry paths', () => {
-  for (const id of ['quick-phrases', 'feedback', 'genoffice']) {
+  for (const id of ['quick-phrases', 'genoffice']) {
     const url = new URL('../../plugins/' + id + '/clowder-plugin.json', import.meta.url)
     const m = JSON.parse(readFileSync(url, 'utf8'))
     const parsed = validateManifest(m)

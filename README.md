@@ -10,7 +10,6 @@ External CLI harnesses and standalone extensions for [Clowder Air](https://githu
 | **CodeAgent** | `codeagent` | ACP (`codeagent --acp`) | DevUC OAuth isolated login, enterprise cache model probe, multi-account |
 | **Relay Agent** | `relay` | ACP (`relay-acp`) | W3 OAuth isolated login, `config.json` model probe, multi-account |
 | [快捷用语](plugins/quick-phrases) | `quick-phrases` | Manifest v2 · composer_toolbar | Search, organize and insert text into the current draft |
-| [问题反馈](plugins/feedback) | `feedback` | Manifest v2 · sidebar_nav | Review an environment summary, save drafts and track submission receipts |
 | [GenOffice](plugins/genoffice) | `genoffice` | Manifest v2 · content provider | Offline DOCX, PPTX and XLSX previews and tracked DOCX copies |
 
 ### Manifest v2 extensions
@@ -19,7 +18,7 @@ Use a host with Manifest v2 support. Each directory ships its own manifest,
 self-contained HTML entry and font license. Install only the IDs you want.
 
 ```sh
-clowder plugin install meow-club/clowder-ai-air-plugin --only quick-phrases,feedback,genoffice
+clowder plugin install meow-club/clowder-ai-air-plugin --only quick-phrases,genoffice
 ```
 
 No build or background process is needed at runtime. To rebuild the committed

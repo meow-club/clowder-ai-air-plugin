@@ -5,7 +5,7 @@ import { build } from 'vite'
 import subset from 'subset-font'
 
 const root = resolve(import.meta.dirname, '..')
-const all = ['quick-phrases', 'feedback', 'genoffice']
+const all = ['quick-phrases', 'genoffice']
 const read = (file) => readFile(file, 'utf8')
 const fonts = join(root, 'node_modules/@fontsource-variable/noto-sans-sc')
 

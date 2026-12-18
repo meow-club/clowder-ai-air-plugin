@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 
-// The least-privilege subset of Contract A needed by these three surfaces.
+// The least-privilege subset of Contract A needed by these extension surfaces.
 // Reject sidecars, hooks, additional entry points and unrelated capabilities.
 export function checkPlugin(url, id, slot) {
   const read = (path) => readFileSync(new URL('../' + path, url), 'utf8')

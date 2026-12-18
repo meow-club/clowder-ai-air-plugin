@@ -1605,22 +1605,28 @@ export function mountQuickPhrases(host) {
     }
 
     async function copyExport() {
-      exportTextarea.focus()
-      exportTextarea.select()
-      if (typeof exportTextarea.setSelectionRange === 'function') {
-        exportTextarea.setSelectionRange(0, exportTextarea.value.length)
+      const text = exportTextarea.value
+      if (window.parent !== window) {
+        try {
+          await request('copyText', { text })
+          copyStatusEl.textContent = '已复制到剪贴板，请粘贴保存为本地 .json 文件。'
+          return
+        } catch (error) {
+          if (!(error instanceof Error && error.message === '不支持的操作')) {
+            selectExport()
+            copyStatusEl.textContent = `复制未完成：${errorText(error, '宿主未能完成复制。')} 已选中全部文本，请按 Ctrl+C 或 Cmd+C 手动复制。`
+            return
+          }
+        }
       }
       try {
         if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
           throw new Error('clipboard unavailable')
         }
-        await navigator.clipboard.writeText(exportTextarea.value)
+        await navigator.clipboard.writeText(text)
         copyStatusEl.textContent = '已复制到剪贴板，请粘贴保存为本地 .json 文件。'
       } catch {
-        if (typeof exportTextarea.setSelectionRange === 'function') {
-          exportTextarea.setSelectionRange(0, exportTextarea.value.length)
-        }
-        copyStatusEl.textContent = '无法自动复制，已选中全部文本，请按 Ctrl+C 或 Cmd+C 手动复制。'
+        selectExport()
       }
     }
 

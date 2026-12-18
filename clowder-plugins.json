@@ -28,12 +28,6 @@
       "description": "按分类管理和搜索常用语，插入当前草稿。"
     },
     {
-      "id": "feedback",
-      "path": "plugins/feedback",
-      "name": "问题反馈",
-      "description": "预览环境摘要，保存反馈并跟踪提交进度。"
-    },
-    {
       "id": "genoffice",
       "path": "plugins/genoffice",
       "name": "GenOffice",

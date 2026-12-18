@@ -429,8 +429,23 @@ test('independent JSON backup, invalid import rollback, local reload and file im
   const { frame, page, requests, errors } = await mount(t, 'quick-phrases', { standalone: true })
   await waitForList(frame)
   const find = (name) => control(frame, name)
+  await frame.evaluate(() => {
+    window.__browserCopies = []
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (value) => {
+          window.__browserCopies.push(value)
+        },
+      },
+    })
+  })
   await find('open-backup').click()
   const before = await find('export-text').inputValue()
+  await frame.getByRole('button', { name: '复制', exact: true }).click()
+  await frame.waitForFunction(() => (window.__browserCopies || []).length > 0)
+  const copied = await frame.evaluate(() => window.__browserCopies)
+  assert.equal(copied[copied.length - 1], before)
   await find('import-text').fill('{')
   await find('import-action').click()
   assert.equal(await find('export-text').inputValue(), before)
@@ -456,6 +471,155 @@ test('independent JSON backup, invalid import rollback, local reload and file im
   await waitForList(frame)
   await find('search').fill('终审')
   assert.equal(await frame.locator('.qp-phrase-text').textContent(), text)
+  assert.deepEqual(requests, [])
+  assert.deepEqual(errors, [])
+})
+
+test('host copy sends the complete export JSON and waits for host confirmation', async (t) => {
+  let markRequested
+  const requested = new Promise((resolve) => {
+    markRequested = resolve
+  })
+  let finishCopy
+  const hostReply = new Promise((resolve) => {
+    finishCopy = resolve
+  })
+  const { frame, page, requests, errors } = await mount(t, 'quick-phrases', {
+    width: 420,
+    height: 426,
+    respond: (message) => {
+      if (message.intent !== 'copyText') return undefined
+      markRequested()
+      return hostReply
+    },
+  })
+  await waitForList(frame)
+  await frame.evaluate(() => {
+    window.__browserCopies = []
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (value) => {
+          window.__browserCopies.push(value)
+        },
+      },
+    })
+  })
+  const find = (name) => control(frame, name)
+  await find('open-backup').click()
+  const full = await find('export-text').inputValue()
+  assert.ok(JSON.parse(full).categories.length > 0)
+  await frame.getByRole('button', { name: '复制', exact: true }).click()
+  await requested
+  await page.waitForFunction(() =>
+    (window.calls || []).some((message) => message.intent === 'copyText'),
+  )
+  assert.equal((await find('copy-status').textContent()).trim(), '')
+  finishCopy({ ok: true, result: null })
+  await frame.waitForFunction(() =>
+    Boolean(document.querySelector('[data-copy-status]')?.textContent.trim()),
+  )
+  const calls = await page.evaluate(() =>
+    (window.calls || []).filter((message) => message.intent === 'copyText'),
+  )
+  const call = calls[calls.length - 1]
+  assert.equal(call.text, full)
+  assert.equal('pluginId' in call, false)
+  assert.equal(typeof call.requestId, 'string')
+  const status = (await find('copy-status').textContent()).trim()
+  assert.ok(status.length > 0)
+  assert.doesNotMatch(status, /手动复制|无法/)
+  assert.deepEqual(await frame.evaluate(() => window.__browserCopies), [])
+  assert.deepEqual(requests, [])
+  assert.deepEqual(errors, [])
+})
+
+test('copy falls back only for unsupported hosts and never bypasses an explicit rejection', async (t) => {
+  let replyMode = 'unsupported'
+  const { frame, page, requests, errors } = await mount(t, 'quick-phrases', {
+    width: 420,
+    height: 426,
+    respond: (message) => {
+      if (message.intent !== 'copyText') return undefined
+      if (replyMode === 'unsupported') return { ok: false, result: '不支持的操作' }
+      if (replyMode === 'reject') return { ok: false, result: '当前挂点不支持该操作' }
+      return undefined
+    },
+  })
+  await waitForList(frame)
+  await frame.evaluate(() => {
+    window.__browserCopies = []
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (value) => {
+          window.__browserCopies.push(value)
+        },
+      },
+    })
+  })
+  const find = (name) => control(frame, name)
+  await find('open-backup').click()
+  const full = await find('export-text').inputValue()
+  const copyButton = frame.getByRole('button', { name: '复制', exact: true })
+
+  await copyButton.click()
+  await frame.waitForFunction(() => (window.__browserCopies || []).length > 0)
+  assert.deepEqual(await frame.evaluate(() => window.__browserCopies), [full])
+  await frame.waitForFunction(() =>
+    Boolean(document.querySelector('[data-copy-status]')?.textContent.trim()),
+  )
+  const fallbackStatus = (await find('copy-status').textContent()).trim()
+  assert.doesNotMatch(fallbackStatus, /手动复制|无法/)
+
+  replyMode = 'reject'
+  await frame.evaluate(() => {
+    window.__browserCopies = []
+  })
+  await copyButton.click()
+  await frame.waitForFunction(() => {
+    const area = document.querySelector('[data-export-text]')
+    return (
+      area &&
+      document.activeElement === area &&
+      area.selectionStart === 0 &&
+      area.selectionEnd === area.value.length
+    )
+  })
+  await frame.waitForFunction((previous) => {
+    const status = document.querySelector('[data-copy-status]')?.textContent.trim()
+    return Boolean(status) && status !== previous
+  }, fallbackStatus)
+  assert.deepEqual(await frame.evaluate(() => window.__browserCopies), [])
+  const rejectStatus = (await find('copy-status').textContent()).trim()
+  assert.ok(rejectStatus.length > 0)
+
+  replyMode = 'unsupported'
+  await frame.evaluate(() => {
+    const area = document.querySelector('[data-export-text]')
+    area.focus()
+    area.setSelectionRange(0, 0)
+    area.blur()
+    window.__browserCopies = []
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
+  })
+  await copyButton.click()
+  await frame.waitForFunction(() => {
+    const area = document.querySelector('[data-export-text]')
+    return (
+      area &&
+      document.activeElement === area &&
+      area.selectionStart === 0 &&
+      area.selectionEnd === area.value.length
+    )
+  })
+  await frame.waitForFunction((previous) => {
+    const status = document.querySelector('[data-copy-status]')?.textContent.trim()
+    return Boolean(status) && status !== previous
+  }, rejectStatus)
+  assert.deepEqual(await frame.evaluate(() => window.__browserCopies), [])
+  const manualStatus = (await find('copy-status').textContent()).trim()
+  assert.ok(manualStatus.length > 0)
   assert.deepEqual(requests, [])
   assert.deepEqual(errors, [])
 })
