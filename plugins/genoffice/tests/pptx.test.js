@@ -13,6 +13,16 @@ const PNG = Buffer.from(
   'base64',
 )
 
+async function withPptx(t, entries = mainEntries(), options) {
+  const frame = await withOffice(t, entries, 'pptx', options)
+  // Wait for the host surface's entrance transform before the first pointer action.
+  await frame.evaluate(async () => {
+    await document.fonts.ready
+    await Promise.all(document.getAnimations().map(animation => animation.finished))
+  })
+  return frame
+}
+
 function esc(value) {
   return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
@@ -94,7 +104,8 @@ function themeXml() {
   </a:theme>`
 }
 
-function mainEntries() {
+function mainEntries({ notes = false } = {}) {
+  const notesRel = { id: 'rId8', type: RT + '/notesSlide', target: '../notesSlides/notesSlide7.xml' }
   const intro = slideXml(`
     <p:sp>
       <p:nvSpPr><p:cNvPr id="2" name="Title"/><p:cNvSpPr/><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr>
@@ -195,10 +206,12 @@ function mainEntries() {
     ]),
     'ppt/slides/slideIntro.xml': intro,
     'ppt/slides/_rels/slideIntro.xml.rels': relsXml([
+      ...(notes ? [notesRel] : []),
       { id: 'rId1', type: `${RT}/slideLayout`, target: '../slideLayouts/slideLayout1.xml' },
     ]),
     'ppt/slides/slideData.xml': data,
     'ppt/slides/_rels/slideData.xml.rels': relsXml([
+      ...(notes ? [{ ...notesRel, external: true }] : []),
       { id: 'rId1', type: `${RT}/slideLayout`, target: '../slideLayouts/slideLayout1.xml' },
       { id: 'rId2', type: `${RT}/image`, target: '../media/pixel.png' },
       { id: 'rId3', type: `${RT}/image`, target: 'https://example.invalid/x.png', external: true },
@@ -231,7 +244,7 @@ function simpleSlide(title, body, name = title) {
 }
 
 test('pptx · 关系顺序、布局继承、形状/分组/图片/表格与交互', async t => {
-  const frame = await withOffice(t, mainEntries(), 'pptx')
+  const frame = await withPptx(t)
   const page = frame.page()
   const viewer = frame.locator('#viewer')
 
@@ -245,9 +258,9 @@ test('pptx · 关系顺序、布局继承、形状/分组/图片/表格与交互
   assert.equal(await viewer.locator('.pptx-page-total').textContent(), '/ 2 页')
   assert.equal(await viewer.locator('.pptx-outline-toggle').getAttribute('aria-expanded'), 'true')
 
-  const introCanvas = viewer.locator('.pptx-canvas')
+  const introCanvas = viewer.locator('.pptx-stage .pptx-canvas')
   assert.equal(await introCanvas.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(244, 241, 234)')
-  const titleBox = await viewer.locator('.pptx-canvas > .pptx-shape').filter({ hasText: '产品季度回顾' }).evaluate(el => {
+  const titleBox = await viewer.locator('.pptx-stage .pptx-canvas > .pptx-shape').filter({ hasText: '产品季度回顾' }).evaluate(el => {
     const s = getComputedStyle(el)
     const run = el.querySelector('.pptx-r')
     const rs = getComputedStyle(run)
@@ -265,7 +278,7 @@ test('pptx · 关系顺序、布局继承、形状/分组/图片/表格与交互
   assert.equal(titleBox.fontWeight, '700')
   assert.equal(titleBox.color, 'rgb(31, 41, 55)')
 
-  const bodyBox = await viewer.locator('.pptx-canvas > .pptx-shape').filter({ hasText: '本季度' }).evaluate(el => {
+  const bodyBox = await viewer.locator('.pptx-stage .pptx-canvas > .pptx-shape').filter({ hasText: '本季度' }).evaluate(el => {
     const s = getComputedStyle(el)
     const runs = [...el.querySelectorAll('.pptx-r')].map(run => ({
       text: run.textContent,
@@ -289,7 +302,7 @@ test('pptx · 关系顺序、布局继承、形状/分组/图片/表格与交互
   assert.equal(accentRun.color, 'rgb(192, 86, 33)')
   assert.equal(accentRun.weight, '700')
 
-  const buttonShape = await viewer.locator('.pptx-canvas > .pptx-shape').filter({ hasText: '查看详情' }).evaluate(el => {
+  const buttonShape = await viewer.locator('.pptx-stage .pptx-canvas > .pptx-shape').filter({ hasText: '查看详情' }).evaluate(el => {
     const geom = el.querySelector('.pptx-geom')
     const s = getComputedStyle(geom)
     return {
@@ -303,7 +316,7 @@ test('pptx · 关系顺序、布局继承、形状/分组/图片/表格与交互
   assert.ok(buttonShape.radius > 0)
   assert.equal(buttonShape.textAlign, 'center')
 
-  const connectorLine = viewer.locator('.pptx-connector svg line')
+  const connectorLine = viewer.locator('.pptx-stage .pptx-connector svg line')
   assert.equal(await connectorLine.count(), 1)
   assert.equal(await connectorLine.getAttribute('stroke'), '#94a3b8')
   assert.equal(Number(await connectorLine.getAttribute('x2')), 320)
@@ -313,12 +326,12 @@ test('pptx · 关系顺序、布局继承、形状/分组/图片/表格与交互
     const frameEl = el.querySelector('.pptx-frame')
     const stageEl = el.querySelector('.pptx-stage')
     return {
-      scale: parseFloat(el.querySelector('.pptx-view').dataset.scale),
+      scale: frameEl.firstElementChild.getBoundingClientRect().width / frameEl.firstElementChild.offsetWidth,
       frameWidth: parseFloat(getComputedStyle(frameEl).width),
       stageWidth: stageEl.clientWidth,
     }
   })
-  assert.ok(frameScale.scale > 0 && frameScale.scale <= 1.25, JSON.stringify(frameScale))
+  assert.ok(frameScale.scale > 0, JSON.stringify(frameScale))
   near(frameScale.frameWidth, 1280 * frameScale.scale, 1)
   assert.ok(frameScale.frameWidth <= frameScale.stageWidth)
 
@@ -329,7 +342,7 @@ test('pptx · 关系顺序、布局继承、形状/分组/图片/表格与交互
   assert.equal(await viewer.locator('.pptx-outline-item[aria-current="true"] .pptx-outline-title').textContent(), '关键数据')
   assert.ok((await viewer.locator('.pptx-sr').textContent()).includes('第 2 页，共 2 页，关键数据'))
 
-  const dataTitle = await viewer.locator('.pptx-canvas > .pptx-shape').filter({ hasText: '关键数据' }).evaluate(el => {
+  const dataTitle = await viewer.locator('.pptx-stage .pptx-canvas > .pptx-shape').filter({ hasText: '关键数据' }).evaluate(el => {
     const run = el.querySelector('.pptx-r')
     const rs = getComputedStyle(run)
     return { fontSize: parseFloat(rs.fontSize), weight: rs.fontWeight, color: rs.color }
@@ -338,7 +351,7 @@ test('pptx · 关系顺序、布局继承、形状/分组/图片/表格与交互
   assert.equal(dataTitle.weight, '700')
   assert.equal(dataTitle.color, 'rgb(31, 41, 55)')
 
-  const group = await viewer.locator('.pptx-group').evaluate(el => {
+  const group = await viewer.locator('.pptx-stage .pptx-group').evaluate(el => {
     const gs = getComputedStyle(el)
     const children = [...el.querySelectorAll(':scope > .pptx-shape')].map(shape => {
       const s = getComputedStyle(shape)
@@ -367,7 +380,7 @@ test('pptx · 关系顺序、布局继承、形状/分组/图片/表格与交互
   assert.equal(group.children[1].bg, 'rgb(31, 41, 55)')
   assert.equal(group.children[1].radius, '50%')
 
-  const pic = viewer.locator('img.pptx-pic')
+  const pic = viewer.locator('.pptx-stage img.pptx-pic')
   assert.equal(await pic.count(), 1)
   assert.equal(await pic.getAttribute('alt'), '季度增长图')
   assert.ok((await pic.getAttribute('src')).startsWith('data:image/png;base64,'))
@@ -379,12 +392,12 @@ test('pptx · 关系顺序、布局继承、形状/分组/图片/表格与交互
   near(picBox.top, 168)
   near(picBox.width, 192)
   near(picBox.height, 144)
-  assert.equal(await viewer.locator('.pptx-pic-missing').count(), 1)
-  assert.equal(await viewer.locator('.pptx-pic-missing').textContent(), '图片无法显示')
+  assert.equal(await viewer.locator('.pptx-stage .pptx-pic-missing').count(), 1)
+  assert.equal(await viewer.locator('.pptx-stage .pptx-pic-missing').textContent(), '图片无法显示')
   assert.equal(await viewer.locator('a, script').count(), 0)
-  assert.equal(await viewer.locator('img').count(), 1)
+  assert.equal(await viewer.locator('.pptx-stage img').count(), 1)
 
-  const table = viewer.locator('table.pptx-table')
+  const table = viewer.locator('.pptx-stage table.pptx-table')
   assert.equal(await table.count(), 1)
   near(parseFloat(await table.evaluate(el => getComputedStyle(el).width)), 672)
   const rows = table.locator('tbody tr')
@@ -447,7 +460,7 @@ test('pptx · 关系顺序、布局继承、形状/分组/图片/表格与交互
   assert.equal(await viewer.locator('.pptx-outline-item[aria-current="true"] .pptx-outline-title').textContent(), '产品季度回顾')
 })
 
-test('pptx · 窄屏 320px、大纲折叠与明暗主题', async t => {
+test('pptx · 窄屏 320px、缩略图默认折叠与明暗主题', async t => {
   const entries = {
     'ppt/presentation.xml': presentationXml(['rId1', 'rId2']),
     'ppt/_rels/presentation.xml.rels': relsXml([
@@ -457,7 +470,7 @@ test('pptx · 窄屏 320px、大纲折叠与明暗主题', async t => {
     'ppt/slides/slide1.xml': simpleSlide('窄屏标题一', '正文内容一'),
     'ppt/slides/slide2.xml': simpleSlide('窄屏标题二', '正文内容二'),
   }
-  const frame = await withOffice(t, entries, 'pptx')
+  const frame = await withPptx(t, entries)
   const page = frame.page()
   const viewer = frame.locator('#viewer')
 
@@ -485,6 +498,9 @@ test('pptx · 窄屏 320px、大纲折叠与明暗主题', async t => {
     }
   })
   assert.equal(layout.bodyDirection, 'column')
+  assert.equal(await viewer.locator('.pptx-outline').isHidden(), true)
+  await viewer.locator('.pptx-outline-toggle').click()
+  assert.equal(await viewer.locator('.pptx-outline').isVisible(), true)
   assert.ok(layout.barOverflow <= 1)
   assert.ok(layout.outlineWidth <= layout.viewerWidth)
   assert.ok(layout.viewOverflow <= 1)
@@ -548,7 +564,7 @@ test('pptx · 空白页、缺失页、损坏页与无版式回退', async t => {
     'ppt/slides/slideBad.xml': bad,
     'ppt/slides/slideSimple.xml': simple,
   }
-  const frame = await withOffice(t, entries, 'pptx')
+  const frame = await withPptx(t, entries)
   const viewer = frame.locator('#viewer')
   const outlineTitles = await viewer.locator('.pptx-outline-title').allTextContents()
   assert.deepEqual(outlineTitles, ['空白页', '第 2 页', '第 3 页', '无版式标题'])
@@ -559,14 +575,14 @@ test('pptx · 空白页、缺失页、损坏页与无版式回退', async t => {
   assert.equal(await viewer.locator('.pptx-slide-error').getAttribute('role'), 'alert')
   assert.equal(await viewer.locator('.pptx-slide-error h2').textContent(), '第 2 页无法读取')
   assert.ok((await viewer.locator('.pptx-slide-error-msg').textContent()).includes('幻灯片文件缺失'))
-  assert.ok((await viewer.locator('.pptx-slide-error-hint').textContent()).includes('上一页、下一页或文字大纲'))
+  assert.ok((await viewer.locator('.pptx-slide-error-hint').textContent()).includes('上一页、下一页或缩略图'))
 
   await frame.getByRole('button', { name: '下一页' }).click()
   assert.equal(await viewer.locator('.pptx-slide-error h2').textContent(), '第 3 页无法读取')
   assert.ok((await viewer.locator('.pptx-slide-error-msg').textContent()).length > 0)
 
   await viewer.locator('.pptx-outline-item').nth(3).click()
-  const fallbackTitle = await viewer.locator('.pptx-canvas > .pptx-shape').filter({ hasText: '无版式标题' }).evaluate(el => {
+  const fallbackTitle = await viewer.locator('.pptx-stage .pptx-canvas > .pptx-shape').filter({ hasText: '无版式标题' }).evaluate(el => {
     const s = getComputedStyle(el)
     return { left: parseFloat(s.left), top: parseFloat(s.top), width: parseFloat(s.width), height: parseFloat(s.height) }
   })
@@ -574,14 +590,14 @@ test('pptx · 空白页、缺失页、损坏页与无版式回退', async t => {
   near(fallbackTitle.top, 0.08 * 720)
   near(fallbackTitle.width, 0.84 * 1280)
   near(fallbackTitle.height, 0.16 * 720)
-  const fallbackBody = await viewer.locator('.pptx-canvas > .pptx-shape').filter({ hasText: '回退正文' }).evaluate(el => {
+  const fallbackBody = await viewer.locator('.pptx-stage .pptx-canvas > .pptx-shape').filter({ hasText: '回退正文' }).evaluate(el => {
     const s = getComputedStyle(el)
     return { left: parseFloat(s.left), top: parseFloat(s.top), height: parseFloat(s.height) }
   })
   near(fallbackBody.left, 0.08 * 1280)
   near(fallbackBody.top, 0.30 * 720)
   near(fallbackBody.height, 0.58 * 720)
-  const flowShape = await viewer.locator('.pptx-canvas > .pptx-shape').filter({ hasText: '缺失坐标形状' }).evaluate(el => {
+  const flowShape = await viewer.locator('.pptx-stage .pptx-canvas > .pptx-shape').filter({ hasText: '缺失坐标形状' }).evaluate(el => {
     const s = getComputedStyle(el)
     return { left: parseFloat(s.left), top: parseFloat(s.top), visible: s.display !== 'none' }
   })
@@ -595,7 +611,7 @@ test('pptx · 空演示文稿显示可理解的空态', async t => {
     'ppt/presentation.xml': presentationXml([]),
     'ppt/_rels/presentation.xml.rels': relsXml([]),
   }
-  const frame = await withOffice(t, entries, 'pptx')
+  const frame = await withPptx(t, entries)
   const viewer = frame.locator('#viewer')
   assert.equal(await viewer.locator('.pptx-empty-state').isVisible(), true)
   assert.ok((await viewer.locator('.pptx-empty-state').innerText()).includes('此演示文稿没有幻灯片'))
@@ -654,7 +670,7 @@ test('pptx · 恶意文本、外部图片、越界坐标、表格合并边界与
       { id: 'rId1', type: `${RT}/image`, target: '../../../../etc/passwd' },
     ]),
   }
-  const frame = await withOffice(t, entries, 'pptx')
+  const frame = await withPptx(t, entries)
   const viewer = frame.locator('#viewer')
   const dialogs = []
   frame.page().on('dialog', dialog => { dialogs.push(dialog.message()); dialog.dismiss() })
@@ -663,15 +679,15 @@ test('pptx · 恶意文本、外部图片、越界坐标、表格合并边界与
   assert.ok(text.includes(malicious))
   assert.equal(await viewer.locator('script, a').count(), 0)
   assert.equal(await viewer.locator('img').count(), 0)
-  assert.equal(await viewer.locator('.pptx-pic-missing').textContent(), '图片无法显示')
-  const longRun = await viewer.locator('.pptx-r').filter({ hasText: '这是一段用于检查长文本换行' }).textContent()
+  assert.equal(await viewer.locator('.pptx-stage .pptx-pic-missing').textContent(), '图片无法显示')
+  const longRun = await viewer.locator('.pptx-stage .pptx-r').filter({ hasText: '这是一段用于检查长文本换行' }).textContent()
   assert.equal(longRun.length, longText.length)
-  assert.equal(await viewer.locator('.pptx-canvas > .pptx-shape').filter({ hasText: '越界坐标' }).count(), 1)
+  assert.equal(await viewer.locator('.pptx-stage .pptx-canvas > .pptx-shape').filter({ hasText: '越界坐标' }).count(), 1)
   const longOutlineLine = await viewer.locator('.pptx-outline-line').filter({ hasText: '这是一段用于检查长文本换行' }).textContent()
   assert.ok(longOutlineLine.length <= 500)
   assert.ok(longOutlineLine.endsWith('…'))
 
-  const table = viewer.locator('table.pptx-table')
+  const table = viewer.locator('.pptx-stage table.pptx-table')
   assert.equal(await table.count(), 1)
   const firstCell = table.locator('tbody tr').nth(0).locator('td').nth(0)
   assert.equal(await firstCell.textContent(), '合并测试')
@@ -685,10 +701,175 @@ test('pptx · 畸形演示文稿给出可恢复错误态', async t => {
   const entries = {
     'ppt/presentation.xml': `<p:pptx xmlns:p="${P}"/>`,
   }
-  const frame = await withOffice(t, entries, 'pptx')
+  const frame = await withPptx(t, entries)
   const error = frame.locator('.office-error')
   assert.equal(await error.isVisible(), true)
   assert.equal(await error.getAttribute('role'), 'alert')
   assert.ok((await error.innerText()).includes('演示文稿结构无效，无法预览。'))
   assert.equal(await error.getByRole('button', { name: '重新读取' }).isVisible(), true)
+})
+
+test('pptx · 缩略图与画布保持相同比例和坐标，网格选页返回单页', async t => {
+  const frame = await withPptx(t)
+  const items = frame.locator('.pptx-outline-item')
+  const thumb = items.first().locator('.pptx-thumb')
+  await thumb.locator('.pptx-canvas').waitFor()
+  const geometry = el => {
+    const box = el.getBoundingClientRect()
+    const shape = el.querySelector('.pptx-shape').getBoundingClientRect()
+    return [box.width / box.height, (shape.left - box.left) / box.width,
+      (shape.top - box.top) / box.height, shape.width / box.width, shape.height / box.height]
+  }
+  const ref = await frame.locator('.pptx-frame').evaluate(geometry)
+  const compare = async () => {
+    await thumb.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    const actual = await thumb.evaluate(geometry)
+    actual.forEach((n, i) => near(n, ref[i], 0.002))
+  }
+  await compare()
+  const grid = frame.getByRole('button', { name: '网格总览' })
+  await grid.click()
+  assert.equal(await frame.locator('.pptx-stage').isHidden(), true)
+  await compare()
+  assert.equal(await items.nth(1).locator('img').count(), 1)
+  await frame.page().keyboard.press('ArrowRight')
+  assert.equal(await items.nth(1).evaluate(el => el === document.activeElement), true)
+  await items.nth(1).click()
+  assert.equal(await grid.getAttribute('aria-pressed'), 'false')
+  assert.equal(await items.nth(1).getAttribute('aria-current'), 'true')
+  assert.equal(await frame.locator('.pptx-page-input').inputValue(), '2')
+  assert.equal(await frame.locator('.pptx-stage table').isVisible(), true)
+})
+
+test('pptx · 窄屏总览能完整显示十张宽屏幻灯片和页码，选末页后收起缩略图', async t => {
+  const ids = Array.from({ length: 10 }, (_, i) => 'rId' + (i + 1))
+  const entries = {
+    'ppt/presentation.xml': presentationXml(ids),
+    'ppt/_rels/presentation.xml.rels': relsXml(ids.map((id, i) => ({
+      id, type: RT + '/slide', target: 'slides/slide' + (i + 1) + '.xml',
+    }))),
+  }
+  ids.forEach((_, i) => {
+    entries['ppt/slides/slide' + (i + 1) + '.xml'] = simpleSlide('标题 ' + (i + 1), '正文')
+  })
+  const frame = await withPptx(t, entries, { width: 320, height: 620 })
+  await frame.getByRole('button', { name: '网格总览' }).click()
+  const overview = frame.locator('.pptx-outline')
+  const last = overview.locator('.pptx-outline-item').last()
+  await last.locator('.pptx-canvas').waitFor()
+  assert.ok(await overview.evaluate(el => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth))
+  await last.click()
+  assert.equal(await overview.isHidden(), true)
+  assert.equal(await frame.locator('.pptx-page-input').inputValue(), '10')
+  assert.match(await frame.locator('.pptx-stage').innerText(), /标题 10/)
+})
+
+test('pptx · 手动缩放跨页保留，适应窗口后随分屏宽度调整', async t => {
+  const frame = await withPptx(t)
+  const button = name => frame.getByRole('button', { name, exact: true })
+  const width = () => frame.locator('.pptx-frame').evaluate(el => el.getBoundingClientRect().width)
+  const initial = await width()
+  await button('放大').click()
+  await frame.waitForFunction(w => document.querySelector('.pptx-frame').getBoundingClientRect().width > w, initial)
+  assert.equal(await button('适应窗口').getAttribute('aria-pressed'), 'false')
+  const larger = await width()
+  await button('下一页').click()
+  near(await width(), larger)
+  await button('缩小').click()
+  await frame.waitForFunction(w => document.querySelector('.pptx-frame').getBoundingClientRect().width < w, larger)
+  await frame.page().setViewportSize({ width: 360, height: 500 })
+  assert.ok(await width() > 360)
+  await button('适应窗口').click()
+  await frame.waitForFunction(() => document.querySelector('.pptx-frame').offsetWidth <= innerWidth)
+  assert.equal(await button('适应窗口').getAttribute('aria-pressed'), 'true')
+  assert.equal(await frame.locator('.pptx-outline').isHidden(), true)
+  assert.ok(await frame.locator('.pptx-stage').evaluate(el => el.scrollWidth <= el.clientWidth))
+})
+
+test('pptx · 网格中选页后直接放映或按 Esc 返回，页码和实际画面保持一致', async t => {
+  const frame = await withPptx(t)
+  const page = frame.page()
+  const grid = frame.getByRole('button', { name: '网格总览' })
+  const stage = frame.locator('.pptx-stage')
+  await grid.click()
+  await page.keyboard.press('ArrowRight')
+  await frame.getByRole('button', { name: '演示模式' }).click()
+  assert.equal(await stage.locator('table').isVisible(), true)
+  assert.equal(await frame.locator('.pptx-page-input').inputValue(), '2')
+  await page.keyboard.press('Escape')
+  await grid.click()
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('Escape')
+  assert.equal(await stage.locator('table').count(), 0)
+  assert.match(await stage.innerText(), /产品季度回顾/)
+  assert.equal(await frame.locator('.pptx-page-input').inputValue(), '1')
+})
+
+test('pptx · 沙箱面板内演示从当前页开始，按键、点击、退出和恢复缩放', async t => {
+  const frame = await withPptx(t)
+  const page = frame.page()
+  const input = frame.locator('.pptx-page-input')
+  await frame.getByRole('button', { name: '下一页' }).click()
+  await frame.getByRole('button', { name: '放大' }).click()
+  const scale = await frame.locator('.pptx-percent').textContent()
+  await frame.getByRole('button', { name: '演示模式' }).click()
+  assert.equal(await input.inputValue(), '2')
+  assert.equal(await frame.locator('.pptx-bar').isHidden(), true)
+  assert.equal(await frame.locator('.pptx-outline').isHidden(), true)
+  for (const [key, expected] of [['ArrowLeft', '1'], ['ArrowRight', '2'], ['PageUp', '1'],
+    ['PageDown', '2'], ['ArrowLeft', '1'], ['Space', '2'], ['PageUp', '1']]) {
+    await page.keyboard.press(key)
+    assert.equal(await input.inputValue(), expected)
+  }
+  await frame.locator('.pptx-stage').click()
+  assert.equal(await input.inputValue(), '2')
+  await page.keyboard.press('Escape')
+  await frame.locator('.pptx-bar').waitFor()
+  assert.equal(await frame.locator('.pptx-outline').isVisible(), true)
+  await frame.waitForFunction(value => document.querySelector('.pptx-percent').textContent === value, scale)
+})
+
+test('pptx · 允许全屏的容器中进入原生全屏，浏览器退出时同步还原工具栏', async t => {
+  const frame = await withPptx(t)
+  // Reload the same opaque sandbox with explicit delegation from the test parent.
+  await Promise.all([
+    frame.waitForNavigation(),
+    frame.page().locator('iframe').evaluate(el => {
+      el.allow = 'fullscreen *'
+      el.src = el.src
+    }),
+  ])
+  await frame.getByRole('button', { name: '演示模式' }).click()
+  await frame.waitForFunction(() => !!document.fullscreenElement)
+  await frame.evaluate(() => document.exitFullscreen())
+  await frame.locator('.pptx-bar').waitFor()
+  assert.equal(await frame.locator('.pptx-page-input').inputValue(), '1')
+})
+
+test('pptx · 备注按关系定位，排除页码和外部目标，折叠与演示不泄露正文', async t => {
+  const entries = mainEntries({ notes: true })
+  const shape = (id, type, paragraphs) => `<p:sp>
+    <p:nvSpPr><p:cNvPr id="${id}" name="Placeholder"/><p:cNvSpPr/><p:nvPr>
+      <p:ph type="${type}" idx="${id}"/></p:nvPr></p:nvSpPr><p:spPr/>
+    <p:txBody><a:bodyPr/><a:lstStyle/>${paragraphs}</p:txBody></p:sp>`
+  entries['ppt/notesSlides/notesSlide7.xml'] = `<p:notes xmlns:p="${P}" xmlns:a="${A}" xmlns:r="${R}">
+    <p:cSld><p:spTree>${treeOpen(
+      shape(3, 'body', '<a:p><a:r><a:t>第一</a:t></a:r><a:r><a:t>段</a:t></a:r><a:br/>' +
+        '<a:r><a:t>&lt;img&gt;</a:t></a:r></a:p><a:p><a:r><a:t>第二段</a:t></a:r></a:p>') +
+      shape(4, 'sldNum', '<a:p><a:fld type="slidenum"><a:t>1</a:t></a:fld></a:p>'))}
+    </p:spTree></p:cSld></p:notes>`
+  const frame = await withPptx(t, entries)
+  const notes = frame.locator('.pptx-notes')
+  const body = notes.locator('.pptx-notes-text')
+  assert.equal(await body.isHidden(), true)
+  await notes.locator('summary').click()
+  await body.waitFor()
+  assert.equal(await body.innerText(), '第一段\n<img>\n第二段')
+  assert.equal(await body.locator('img').count(), 0)
+  await frame.getByRole('button', { name: '演示模式' }).click()
+  assert.equal(await notes.isHidden(), true)
+  await frame.page().keyboard.press('Escape')
+  assert.equal(await body.isVisible(), true)
+  await frame.getByRole('button', { name: '下一页' }).click()
+  assert.equal(await notes.isHidden(), true)
 })
