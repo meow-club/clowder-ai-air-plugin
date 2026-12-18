@@ -73,20 +73,53 @@ function summarizeCapabilities(mf) {
   return caps;
 }
 
-function validateManifest(mf) {
+function extensionCapabilities(mf) {
+  // Publish only self-contained surfaces here. Don't silently discard other
+  // permissions, hooks or a process capability from a combined manifest.
+  if (mf.hook || "permissions" in mf ||
+      [mf.hooks, mf.mcpServers].some(v => v != null && (!Array.isArray(v) || v.length))) return null;
+  const caps = [];
+  const seen = new Set();
+  const slots = new Set(["composer_toolbar", "sidebar_nav", "scene_tab", "settings_tab"]);
+  for (const key of ["uiSlots", "contentProviders"]) {
+    const surfaces = mf[key] ?? [];
+    if (!Array.isArray(surfaces)) return null;
+    for (const s of surfaces) {
+      if (!s || typeof s.entry !== "string" || safeRelPath(s.entry) !== s.entry ||
+          !/^[\w./-]+\.html$/.test(s.entry)) return null;
+      if (key === "uiSlots") {
+        if (!slots.delete(s.slot)) return null;
+      } else {
+        if (!Array.isArray(s.extensions) || !s.extensions.length) return null;
+        for (const ext of s.extensions) {
+          if (typeof ext !== "string" || !/^\.[a-z0-9]{1,16}$/.test(ext) || seen.has(ext)) return null;
+          seen.add(ext);
+        }
+      }
+    }
+    if (surfaces.length) caps.push(key === "uiSlots" ? "ui-slot" : "content-provider");
+  }
+  if (mf.kind && mf.kind !== "extension" && !caps.includes(mf.kind)) return null;
+  if (mf.capabilities != null && (!Array.isArray(mf.capabilities) ||
+      mf.capabilities.length !== caps.length || !caps.every(cap => mf.capabilities.includes(cap)))) return null;
+  return caps.length ? caps : null;
+}
+
+export function validateManifest(mf) {
   if (!mf || typeof mf !== "object") return null;
   const ver = mf.schemaVersion ?? 1;
-  if (ver !== 1) return null;
+  if (ver !== 1 && ver !== 2) return null;
   const id = String(mf.id || "").trim().toLowerCase();
   if (!VALID_ID.test(id)) return null;
   const name = String(mf.name || "").trim();
   if (!name) return null;
-  const binName = String(mf.binary?.name || "").trim();
-  if (!binName) return null;
-  const kind = String(mf.kind || "cli-harness").trim().toLowerCase();
-  if (kind !== "cli-harness") return null;
-  const protocol = String(mf.runtime?.protocol || "acp").trim().toLowerCase();
-  if (protocol !== "acp") return null;
+  const kind = ver === 2 ? "extension" : String(mf.kind || "cli-harness").trim().toLowerCase();
+  if (ver === 1) {
+    if (!String(mf.binary?.name || "").trim() || kind !== "cli-harness") return null;
+    if (String(mf.runtime?.protocol || "acp").trim().toLowerCase() !== "acp") return null;
+  }
+  const capabilities = ver === 2 ? extensionCapabilities(mf) : summarizeCapabilities(mf);
+  if (!capabilities) return null;
   return {
     id,
     name,
@@ -102,7 +135,7 @@ function validateManifest(mf) {
           (mf.hook.commandByOs && Object.keys(mf.hook.commandByOs).length > 0)),
     ),
     hookActions: Array.isArray(mf.hook?.actions) ? mf.hook.actions.map(String) : [],
-    capabilities: summarizeCapabilities(mf),
+    capabilities,
   };
 }
 
@@ -239,7 +272,7 @@ async function main() {
   console.log(`Generated ${OUT_FILE}: ${plugins.length} plugin(s) from ${repos.length} tagged repo(s).`);
 }
 
-main().catch((err) => {
+if (import.meta.main) main().catch((err) => {
   console.error(err);
   process.exit(1);
 });
