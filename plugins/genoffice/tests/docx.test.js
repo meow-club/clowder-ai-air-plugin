@@ -312,6 +312,7 @@ test('DOCX 高保真预览：样式、列表、表格、图片、批注、修订
     return viewer.scrollWidth <= viewer.clientWidth + 1
   }))
   await page.setViewportSize({ width: 320, height: 720 })
+  await frame.waitForFunction(() => window.innerWidth <= 320)
   const narrow = await frame.evaluate(() => {
     const viewer = document.querySelector('#viewer')
     const pageEl = document.querySelector('.docx-page')

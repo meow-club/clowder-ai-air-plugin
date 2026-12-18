@@ -1,5 +1,5 @@
 export const LIMITS = Object.freeze({
-  maxBytes: 1024 * 1024,
+  maxBytes: 128 * 1024,
   maxPhraseChars: 8000,
   maxCategoryChars: 40,
 })
@@ -20,24 +20,25 @@ const encoder = new TextEncoder()
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 const DEFAULT_CATEGORIES = Object.freeze([
   Object.freeze({
-    name: '日常沟通',
+    name: '方案与审查',
     phrases: Object.freeze([
-      '收到，我稍后确认一下，谢谢。',
-      '好的，我整理好后发你。',
+      '请先查全仓已有公共底座和复用路径，再给出最小改动方案。',
+      '请按 P1/P2/P3 逐行审查这段 diff，给出明确立场，不要模棱两可。',
+      '请先对比方案复杂度和取舍，对齐后再动手改代码。',
     ]),
   }),
   Object.freeze({
-    name: '工作协作',
+    name: '排障与验证',
     phrases: Object.freeze([
-      '我先同步一下进展：\n1. 方案已确认，正在推进实现。\n2. 还有两处细节待确认。\n3. 明天下午前同步结果。',
-      '方便的话，我们约个时间对齐一下细节。',
+      '请基于真实运行日志或落盘样本定位根因，不要靠猜测写防御代码。',
+      '请补齐覆盖真实边界的单测，跑通全量测试并汇报结果摘要。',
     ]),
   }),
   Object.freeze({
-    name: '客服回复',
+    name: '协作与收口',
     phrases: Object.freeze([
-      '您好，已经收到您的问题，我们正在核实，稍后回复您。',
-      '感谢反馈，我们已记录并会尽快处理。',
+      '请先用 3 句话说结论，再列关键改动和验证项。',
+      '如果当前方向有风险或阻塞，请立即停下来说明，不要绕路硬做。',
     ]),
   }),
 ])
@@ -158,7 +159,7 @@ function assertLibraryWithinLimit(library) {
   if (libraryByteSize(library) > LIMITS.maxBytes) {
     throw new LibraryError(
       'limit_exceeded',
-      '短语库超过 1 MiB 上限，请删除部分短语或缩短内容。',
+      '短语库超过 128 KiB 上限，请删除部分短语或缩短内容。',
       'form',
     )
   }
@@ -169,7 +170,7 @@ export function serializeLibrary(library) {
   if (byteLength(text) > LIMITS.maxBytes) {
     throw new LibraryError(
       'limit_exceeded',
-      '短语库超过 1 MiB 上限，请删除部分短语或缩短内容。',
+      '短语库超过 128 KiB 上限，请删除部分短语或缩短内容。',
       'form',
     )
   }
@@ -277,7 +278,7 @@ export function parseImportJson(rawText) {
     throw new LibraryError('invalid_json', '导入内容必须是 JSON 文本。')
   }
   if (rawText.length > LIMITS.maxBytes || byteLength(rawText) > LIMITS.maxBytes) {
-    throw new LibraryError('too_large', '导入内容超过 1 MiB 上限，请精简后再试。')
+    throw new LibraryError('too_large', '导入内容超过 128 KiB 上限，请精简后再试。')
   }
   if (!rawText.trim()) {
     throw new LibraryError('empty_json', '请粘贴或选择要导入的 JSON。')
@@ -342,7 +343,7 @@ export function parseStoredLibrary(raw) {
     throw new LibraryError('invalid_stored', '已保存的短语库无法读取。')
   }
   if (byteLength(rawText) > LIMITS.maxBytes) {
-    throw new LibraryError('too_large', '已保存的短语库超过 1 MiB 上限。')
+    throw new LibraryError('too_large', '已保存的短语库超过 128 KiB 上限。')
   }
   const incomingCategories = parsePayload(raw)
   const result = mergeCategories({ categories: [] }, incomingCategories)

@@ -76,7 +76,7 @@ for (const id of process.argv.includes('--all') ? all : [basename(process.cwd())
     'font-src data:',
     "base-uri 'none'",
     "form-action 'none'",
-    id === 'feedback' ? 'connect-src https:' : "connect-src 'none'",
+    "connect-src 'none'",
   ].join('; ')
   const html = [
     '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">',

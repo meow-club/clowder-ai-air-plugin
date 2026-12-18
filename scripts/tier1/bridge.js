@@ -4,6 +4,9 @@ export function bridge(...allowed) {
   return function request(intent, fields = {}) {
     if (!allowed.includes(intent) || window.parent === window)
       return Promise.reject(new Error('请在 Clowder 中打开插件。'))
+    if (fields === null || typeof fields !== 'object' || Array.isArray(fields))
+      return Promise.reject(new TypeError('请求参数无效。'))
+    if ('pluginId' in fields) return Promise.reject(new Error('pluginId 由宿主管理，插件不能指定。'))
     const host =
       location.origin !== 'null'
         ? location.origin
@@ -13,32 +16,35 @@ export function bridge(...allowed) {
     if (!host || host === 'null') return Promise.reject(new Error('无法确认宿主来源。'))
     const requestId = Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(16)).join('-')
     return new Promise((resolve, reject) => {
-      const finish = (ok, result) => {
+      const finish = (error, result) => {
         clearTimeout(timer)
         window.removeEventListener('message', receive)
-        if (ok) resolve(result)
-        else reject(new Error(result))
+        if (error) reject(error)
+        else resolve(result)
       }
       function receive(event) {
+        if (event.source !== window.parent || event.origin !== host) return
         const data = event.data
-        if (
-          event.source !== window.parent ||
-          event.origin !== host ||
-          data?.requestId !== requestId ||
-          typeof data.ok !== 'boolean'
-        )
-          return
-        finish(data.ok, data.ok ? data.result : '宿主未批准操作，请检查权限后重试。')
+        if (!data || typeof data !== 'object' || Array.isArray(data) || data.requestId !== requestId) return
+        if (typeof data.ok !== 'boolean')
+          return finish(new Error('宿主响应格式无效。', { cause: data }))
+        if (data.ok) {
+          if (!Object.prototype.hasOwnProperty.call(data, 'result'))
+            return finish(new Error('宿主响应格式无效。', { cause: data }))
+          return finish(null, data.result)
+        }
+        const reason = typeof data.result === 'string' && data.result ? data.result : '宿主操作失败。'
+        finish(new Error(reason, { cause: data.result }))
       }
       const timer = setTimeout(
-        () => finish(false, '宿主响应超时，请稍后再试。'),
+        () => finish(new Error('宿主响应超时，请稍后再试。')),
         intent === 'openWork' ? 120000 : 12000,
       )
       window.addEventListener('message', receive)
       try {
         window.parent.postMessage({ ...fields, intent, requestId }, host)
-      } catch {
-        finish(false, '宿主通信失败，请重新打开插件。')
+      } catch (error) {
+        finish(new Error('宿主通信失败，请重新打开插件。', { cause: error }))
       }
     })
   }

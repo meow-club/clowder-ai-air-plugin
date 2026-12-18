@@ -1,6 +1,6 @@
 import { request } from './bridge.js'
 import { downloadBackup } from '../../../scripts/tier1/storage.js'
-import { load, save, persistent } from './storage.js'
+import { load, save, isPersistent } from './storage.js'
 import { el, icon } from './dom.js'
 import {
   ALL_CATEGORY_ID,
@@ -8,7 +8,6 @@ import {
   LibraryError,
   addCategory,
   addPhrase,
-  createDefaultLibrary,
   deleteCategory,
   deletePhrase,
   findPhrase,
@@ -49,8 +48,7 @@ function parseErrorField(error) {
 }
 
 export function mountQuickPhrases(host) {
-  const store = createLibraryStore({ loadFn: load, saveFn: save, persistent })
-  const canPersist = store.canPersist
+  const store = createLibraryStore({ loadFn: load, saveFn: save })
   const ime = createImeGuard()
 
   const state = {
@@ -58,7 +56,7 @@ export function mountQuickPhrases(host) {
     view: 'list',
     library: null,
     loadError: null,
-    sessionTouched: false,
+    memoryOnly: false,
     query: '',
     filterCategoryId: ALL_CATEGORY_ID,
     visible: [],
@@ -154,15 +152,10 @@ export function mountQuickPhrases(host) {
     restoreNoticeFocus()
   }
 
-  function dismissLoadError() {
-    state.loadError = null
-    renderNotices()
-    restoreNoticeFocus()
-  }
-
   function restoreNoticeFocus() {
     const preferred = [
       '[data-search]',
+      '[data-load-retry]',
       '[data-cat-add-input]',
       '[data-phrase-text]',
       '[data-import-text]',
@@ -182,13 +175,13 @@ export function mountQuickPhrases(host) {
 
   function renderNotices() {
     noticesHost.textContent = ''
-    if (!canPersist) {
+    if (state.memoryOnly && state.library) {
       noticesHost.appendChild(
         buildBanner({
-          tone: 'warn',
-          iconName: 'circle-alert',
+          tone: 'neutral',
+          iconName: 'info',
           role: 'note',
-          text: '短语仅暂存，插入或关闭前请备份改动。',
+          text: '当前宿主不支持保存，改动仅在本次打开期间有效。',
           actions: [
             {
               label: '导出备份',
@@ -196,26 +189,6 @@ export function mountQuickPhrases(host) {
               run: () => openBackup(),
             },
           ],
-        }),
-      )
-    }
-    if (state.loadError) {
-      const actions = []
-      if (!state.sessionTouched) {
-        actions.push({
-          label: '重试读取',
-          variant: 'subtle',
-          run: () => retryLoad(),
-        })
-      }
-      actions.push({ label: '关闭', run: () => dismissLoadError() })
-      noticesHost.appendChild(
-        buildBanner({
-          tone: 'error',
-          iconName: 'circle-alert',
-          role: 'alert',
-          text: `读取已保存的短语失败，已显示示例用语。${state.loadError}`,
-          actions,
         }),
       )
     }
@@ -289,8 +262,10 @@ export function mountQuickPhrases(host) {
 
   function renderView() {
     viewHost.textContent = ''
-    if (state.loading || !state.library) {
+    if (state.loading) {
       viewHost.appendChild(buildLoadingView())
+    } else if (!state.library) {
+      viewHost.appendChild(buildLoadErrorView())
     } else if (state.view === 'phrase') {
       viewHost.appendChild(buildPhraseView())
     } else if (state.view === 'categories') {
@@ -352,7 +327,7 @@ export function mountQuickPhrases(host) {
     try {
       await store.commit(next)
       state.library = next
-      state.sessionTouched = true
+      state.memoryOnly = !isPersistent()
       state.loadError = null
     } finally {
       state.busy = false
@@ -362,23 +337,29 @@ export function mountQuickPhrases(host) {
   async function retryLoad() {
     if (state.busy || state.insertingId) return
     state.busy = true
+    state.loading = true
+    state.loadError = null
+    renderView()
     try {
       const result = await store.load()
       state.library = result.library
+      state.memoryOnly = !isPersistent()
       state.filterCategoryId = ALL_CATEGORY_ID
       state.query = ''
       state.view = 'list'
       state.loadError = null
-      state.sessionTouched = false
       state.error = null
       state.status = { message: '已重新读取短语库。' }
       state.focusRequest = { attr: 'data-search' }
+      state.loading = false
       state.busy = false
       renderView()
     } catch (error) {
+      state.library = null
       state.loadError = errorText(error, '无法读取已保存的短语库。')
+      state.loading = false
       state.busy = false
-      renderNotices()
+      renderView()
       restoreNoticeFocus()
     }
   }
@@ -908,11 +889,29 @@ export function mountQuickPhrases(host) {
 
   function buildLoadingView() {
     return el('section', { class: 'qp-view', 'aria-label': '快捷用语' }, [
-      el('header', { class: 'qp-head' }, [
-        el('div', { class: 'qp-heading' }, [el('h1', { class: 'qp-title', text: '快捷用语' })]),
-      ]),
-      el('div', { class: 'qp-empty', role: 'status' }, [
+      el('div', { class: 'qp-empty qp-state', role: 'status' }, [
         el('p', { class: 'qp-empty-desc', text: '正在读取短语库…' }),
+      ]),
+    ])
+  }
+
+  function buildLoadErrorView() {
+    return el('section', { class: 'qp-view', 'aria-label': '快捷用语' }, [
+      el('div', { class: 'qp-empty qp-state' }, [
+        el('p', { class: 'qp-empty-title', text: '无法读取短语库' }),
+        el('p', { class: 'qp-empty-desc', role: 'alert', text: state.loadError }),
+        el('div', { class: 'qp-empty-actions' }, [
+          el(
+            'button',
+            {
+              type: 'button',
+              class: 'btn subtle',
+              'data-load-retry': '',
+              onclick: () => void retryLoad(),
+            },
+            '重试读取',
+          ),
+        ]),
       ]),
     ])
   }
@@ -989,32 +988,44 @@ export function mountQuickPhrases(host) {
       ),
     ]
 
-    const catBar = el('div', { class: 'qp-catbar' }, [
-      el('div', { class: 'qp-cats', role: 'group', 'aria-label': '按分类筛选' }, chips),
+    const toolsRow = el('div', { class: 'qp-tools' }, [
+      search,
+      el('span', { class: 'qp-count', text: `${total} 条` }),
       el(
         'button',
         {
           type: 'button',
-          class: 'btn ghost qp-manage-cats',
-          'aria-label': '管理分类',
-          title: '管理分类',
-          'data-manage-categories': '',
-          onclick: () => openCategories(),
+          class: 'btn subtle btn-sm qp-new-phrase',
+          'aria-label': '新增短语',
+          title: '新增短语',
+          'data-new-phrase': '',
+          onclick: () => openNewPhrase(),
         },
-        '管理分类',
+        [icon('plus', 13), '新增'],
       ),
     ])
+
+    const catBar = el('div', { class: 'qp-cats', role: 'group', 'aria-label': '按分类筛选' }, chips)
 
     const listRegion = el('div', { id: 'qp-list', class: 'qp-list-scroll', 'data-list-region': '' })
     populateListRegion(listRegion)
 
     const footer = el('footer', { class: 'qp-foot' }, [
-      el('span', { class: 'qp-foot-hint', text: '点击或回车插入草稿' }),
       el(
         'button',
         {
           type: 'button',
-          class: 'btn ghost qp-backup-open',
+          class: 'btn ghost btn-sm qp-manage-cats',
+          'data-manage-categories': '',
+          onclick: () => openCategories(),
+        },
+        '管理分类',
+      ),
+      el(
+        'button',
+        {
+          type: 'button',
+          class: 'btn ghost btn-sm qp-backup-open',
           'data-open-backup': '',
           onclick: () => openBackup(),
         },
@@ -1023,24 +1034,7 @@ export function mountQuickPhrases(host) {
     ])
 
     return el('section', { class: 'qp-view', 'aria-label': '快捷用语' }, [
-      el('header', { class: 'qp-head' }, [
-        el('div', { class: 'qp-heading' }, [
-          el('h1', { class: 'qp-title', text: '快捷用语' }),
-          el('span', { class: 'qp-count', text: `${total} 条` }),
-        ]),
-        el(
-          'button',
-          {
-            type: 'button',
-            class: 'btn primary',
-            'data-new-phrase': '',
-            onclick: () => openNewPhrase(),
-          },
-          [icon('plus', 14), '新增短语'],
-        ),
-      ]),
-      search,
-      catBar,
+      el('div', { class: 'qp-top' }, [toolsRow, catBar]),
       listRegion,
       footer,
     ])
@@ -1122,7 +1116,7 @@ export function mountQuickPhrases(host) {
         el('div', { class: 'qp-empty-actions' }, [
           el(
             'button',
-            { type: 'button', class: 'btn primary', onclick: () => openNewPhrase() },
+            { type: 'button', class: 'btn subtle', onclick: () => openNewPhrase() },
             '新增短语',
           ),
         ]),
@@ -1177,7 +1171,7 @@ export function mountQuickPhrases(host) {
             'button',
             {
               type: 'button',
-              class: 'btn primary',
+              class: 'btn subtle',
               onclick: () => openNewPhrase(activeCategory.id),
             },
             '在此分类新增短语',
@@ -1312,7 +1306,7 @@ export function mountQuickPhrases(host) {
       'button',
       {
         type: 'button',
-        class: 'btn primary',
+        class: 'btn subtle',
         'data-save-phrase': '',
         onclick: (event) => {
           void handleSavePhrase(event.currentTarget)
@@ -1390,7 +1384,7 @@ export function mountQuickPhrases(host) {
       'button',
       {
         type: 'button',
-        class: 'btn primary',
+        class: 'btn subtle',
         'data-cat-add': '',
         onclick: (event) => {
           void handleAddCategory(event.currentTarget, addInput, addErrorEl)
@@ -1432,7 +1426,7 @@ export function mountQuickPhrases(host) {
           'button',
           {
             type: 'button',
-            class: 'btn primary',
+            class: 'btn subtle',
             'data-cat-edit-save': category.id,
             onclick: (event) => {
               void handleRenameCategory(event.currentTarget, category.id, editInput, editErrorEl)
@@ -1667,7 +1661,7 @@ export function mountQuickPhrases(host) {
       if (!file) return
       const name = summarize(file.name || '所选文件', 24)
       if (file.size > LIMITS.maxBytes) {
-        importErrorEl.textContent = `文件「${name}」超过 1 MiB 上限，未读取。`
+        importErrorEl.textContent = `文件「${name}」超过 128 KiB 上限，未读取。`
         fileStatusEl.textContent = ''
         fileInput.value = ''
         return
@@ -1691,7 +1685,7 @@ export function mountQuickPhrases(host) {
       'button',
       {
         type: 'button',
-        class: 'btn primary',
+        class: 'btn subtle',
         'data-import-action': '',
         onclick: (event) => {
           void handleImport(event.currentTarget, importTextarea, importErrorEl)
@@ -1809,12 +1803,14 @@ export function mountQuickPhrases(host) {
     try {
       const result = await store.load()
       state.library = result.library
+      state.memoryOnly = !isPersistent()
       state.loading = false
       state.focusRequest = { attr: 'data-search' }
     } catch (error) {
-      state.library = createDefaultLibrary()
+      state.library = null
       state.loading = false
       state.loadError = errorText(error, '无法读取已保存的短语库。')
+      state.focusRequest = { attr: 'data-load-retry' }
     }
     state.view = 'list'
     renderView()

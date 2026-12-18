@@ -1,4 +1,4 @@
-// Pure redaction helpers for previews, GitHub links and webhook payloads.
+// Pure redaction helpers for previews, GitHub links and copied Markdown.
 
 function maskUrl(raw) {
   let out = raw.replace(/\/\/[^/@\s]+@/, '//[凭据已脱敏]@')
@@ -47,12 +47,10 @@ export function redactFeedbackFields(fields = {}) {
     type: typeof fields.type === 'string' ? fields.type : '',
     title: redactText(fields.title),
     description: redactText(fields.description),
-    steps: redactText(fields.steps),
-    expected: redactText(fields.expected),
   }
 }
 
 export function redactionChanged(fields = {}) {
-  return ['title', 'description', 'steps', 'expected'].some(key =>
+  return ['title', 'description'].some(key =>
     redactText(fields[key]) !== (typeof fields[key] === 'string' ? fields[key] : ''))
 }

@@ -3,20 +3,20 @@ import assert from 'node:assert/strict'
 import { redactText } from '../src/redact.js'
 import { extractHostEnvironment } from '../src/environment.js'
 
-test('environment drops opaque host data, paths, credentials and free-form version strings', () => {
+test('host context drops topic ids, tokens, files and unlisted fields', () => {
   const context = {
     os: 'win32',
-    appVersion: '2.3.1',
+    hostVersion: '2.3.1',
+    appVersion: '9.9.9',
     token: 'secret',
     topicId: 'private',
     file: { bytes: new ArrayBuffer(42) },
-    runtimeVersion: '2.0; private',
     project: 'C:\\Users\\person',
   }
-  assert.deepEqual(extractHostEnvironment(context), { os: 'Windows', appVersion: '2.3.1' })
+  assert.deepEqual(extractHostEnvironment(context), { hostVersion: '2.3.1', os: 'Windows' })
 })
 
-test('outgoing preview removes complete auth headers, JSON secrets and multiline private keys', () => {
+test('outgoing preview removes auth headers, JSON secrets and multiline private keys', () => {
   const sample =
     'Authorization: Bearer abc123secretvalue\nCookie: sid=private; another=secret\n' +
     '{"apiKey":"secret"}\n-----BEGIN PRIVATE KEY-----\nabc123secretvalue\n-----END PRIVATE KEY-----'

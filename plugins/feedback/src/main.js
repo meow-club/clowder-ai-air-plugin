@@ -1,5 +1,5 @@
-import { request, sendWebhook } from './bridge.js'
-import { load, save, persistent } from './storage.js'
+import { request } from './bridge.js'
+import { store, hasLegacyStore } from './storage.js'
 import { mountApp } from './app.js'
 
 const root = document.querySelector('#app')
@@ -8,10 +8,8 @@ const navigation = globalThis.navigator
 mountApp({
   root,
   request,
-  sendWebhook,
-  load,
-  save,
-  persistent,
+  store,
+  legacyPreserved: hasLegacyStore(),
   navigatorRef: navigation,
 }).catch(error => {
   if (!root) return

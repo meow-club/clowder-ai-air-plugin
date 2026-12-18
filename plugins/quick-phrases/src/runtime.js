@@ -36,24 +36,14 @@ export function createLibraryRepository({ loadFn, saveFn } = {}) {
   }
 }
 
-export function createLibraryStore({ loadFn, saveFn, persistent } = {}) {
+export function createLibraryStore({ loadFn, saveFn } = {}) {
   const repository = createLibraryRepository({ loadFn, saveFn })
-  const canPersist = persistent === true
   return {
-    canPersist,
     load() {
       return repository.load()
     },
     async commit(library) {
-      if (canPersist) {
-        await repository.save(library)
-      } else {
-        try {
-          await repository.save(library)
-        } catch {
-          // 暂存模式下仍允许在本次会话内继续整理并导出。
-        }
-      }
+      await repository.save(library)
       return library
     },
   }

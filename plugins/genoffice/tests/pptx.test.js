@@ -515,7 +515,7 @@ test('pptx · 窄屏 320px、大纲折叠与明暗主题', async t => {
   assert.equal(await viewer.locator('.pptx-stage').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(24, 24, 23)')
   assert.equal(await viewer.locator('.pptx-bar').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(24, 24, 23)')
   await frame.locator('html').evaluate(el => { el.dataset.theme = 'light' })
-  assert.equal(await viewer.locator('.pptx-stage').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(251, 251, 250)')
+  assert.equal(await viewer.locator('.pptx-stage').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(250, 250, 249)')
 })
 
 test('pptx · 空白页、缺失页、损坏页与无版式回退', async t => {

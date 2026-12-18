@@ -55,7 +55,6 @@ test('store loads defaults when storage is empty and validates stored JSON paylo
     saveFn: async (payload) => {
       saved = payload
     },
-    persistent: true,
   })
   const empty = await emptyStore.load()
   assert.equal(empty.seeded, true)
@@ -68,7 +67,6 @@ test('store loads defaults when storage is empty and validates stored JSON paylo
   const storedStore = createLibraryStore({
     loadFn: async () => raw,
     saveFn: async () => {},
-    persistent: true,
   })
   const stored = await storedStore.load()
   assert.equal(stored.seeded, false)
@@ -80,7 +78,6 @@ test('store loads defaults when storage is empty and validates stored JSON paylo
   const corruptStore = createLibraryStore({
     loadFn: async () => ({ version: 1, categories: [] }),
     saveFn: async () => {},
-    persistent: true,
   })
   await assert.rejects(
     () => corruptStore.load(),
@@ -93,7 +90,6 @@ test('store loads defaults when storage is empty and validates stored JSON paylo
         '{"version":1,"categories":[{"name":"x","phrases":["ok"]}],"__proto__":{"polluted":true}}',
       ),
     saveFn: async () => {},
-    persistent: true,
   })
   await assert.rejects(
     () => unsafeStore.load(),
@@ -106,21 +102,18 @@ test('store loads defaults when storage is empty and validates stored JSON paylo
       throw new Error('storage offline')
     },
     saveFn: async () => {},
-    persistent: true,
   })
   await assert.rejects(() => brokenStore.load(), /storage offline/)
 })
 
-test('store persists plain export payloads and rejects save failures when persistent', async () => {
+test('store persists plain export payloads and never swallows save failures', async () => {
   const savedPayloads = []
   const store = createLibraryStore({
     loadFn: async () => null,
     saveFn: async (payload) => {
       savedPayloads.push(payload)
     },
-    persistent: true,
   })
-  assert.equal(store.canPersist, true)
   const library = createDefaultLibrary()
   const committed = await store.commit(library)
   assert.equal(committed, library)
@@ -140,32 +133,8 @@ test('store persists plain export payloads and rejects save failures when persis
     saveFn: async () => {
       throw failure
     },
-    persistent: true,
   })
   await assert.rejects(() => failingStore.commit(library), (error) => error === failure)
-})
-
-test('non-persistent store flags session-only mode and keeps changes when save fails', async () => {
-  let calls = 0
-  const store = createLibraryStore({
-    loadFn: async () => null,
-    saveFn: async () => {
-      calls += 1
-      throw new Error('ephemeral iframe storage')
-    },
-    persistent: false,
-  })
-  assert.equal(store.canPersist, false)
-  const library = createDefaultLibrary()
-  const result = await store.commit(library)
-  assert.equal(result, library)
-  assert.equal(calls, 1)
-
-  const implicitStore = createLibraryStore({
-    loadFn: async () => null,
-    saveFn: async () => {},
-  })
-  assert.equal(implicitStore.canPersist, false)
 })
 
 test('IME guard blocks shortcuts during composition and right after compositionend', () => {

@@ -31,13 +31,31 @@ function categoryNamed(library, name) {
   return category
 }
 
-test('default library provides realistic categories, phrases and multiline content', () => {
+test('default library provides the exact three categories and seven phrases', () => {
   const library = createDefaultLibrary()
   assert.equal(library.categories.length, 3)
-  assert.equal(totalPhrases(library), 6)
+  assert.equal(totalPhrases(library), 7)
   assert.deepEqual(
     library.categories.map((category) => category.name),
-    ['日常沟通', '工作协作', '客服回复'],
+    ['方案与审查', '排障与验证', '协作与收口'],
+  )
+  assert.deepEqual(
+    library.categories.map((category) => category.phrases.map((phrase) => phrase.text)),
+    [
+      [
+        '请先查全仓已有公共底座和复用路径，再给出最小改动方案。',
+        '请按 P1/P2/P3 逐行审查这段 diff，给出明确立场，不要模棱两可。',
+        '请先对比方案复杂度和取舍，对齐后再动手改代码。',
+      ],
+      [
+        '请基于真实运行日志或落盘样本定位根因，不要靠猜测写防御代码。',
+        '请补齐覆盖真实边界的单测，跑通全量测试并汇报结果摘要。',
+      ],
+      [
+        '请先用 3 句话说结论，再列关键改动和验证项。',
+        '如果当前方向有风险或阻塞，请立即停下来说明，不要绕路硬做。',
+      ],
+    ],
   )
   const ids = new Set()
   for (const category of library.categories) {
@@ -52,8 +70,6 @@ test('default library provides realistic categories, phrases and multiline conte
       assert.ok(phrase.text.length > 0)
     }
   }
-  const multiline = library.categories[1].phrases[0].text
-  assert.ok(multiline.includes('\n1. '))
   assert.equal(createDefaultLibrary().categories[0].id === library.categories[0].id, false)
 })
 
@@ -92,9 +108,9 @@ test('category rename and delete keep the library consistent', () => {
   const target = base.categories[0]
   const renamed = renameCategory(base, target.id, '客户关怀')
   assert.equal(categoryNamed(renamed.library, '客户关怀').id, target.id)
-  assert.equal(target.name, '日常沟通')
+  assert.equal(target.name, '方案与审查')
   assert.throws(
-    () => renameCategory(renamed.library, target.id, '工作协作'),
+    () => renameCategory(renamed.library, target.id, '排障与验证'),
     (error) => error instanceof LibraryError && error.code === 'duplicate_category',
   )
   assert.throws(
@@ -199,19 +215,19 @@ test('search covers phrase text, category names, filters and multiline fragments
   const byText = searchPhrases(library, ' 对齐 ')
   assert.equal(byText.length, 1)
   assert.match(byText[0].text, /对齐/)
-  assert.equal(byText[0].categoryName, '工作协作')
+  assert.equal(byText[0].categoryName, '方案与审查')
 
-  const byCategory = searchPhrases(library, '客服')
+  const byCategory = searchPhrases(library, '排障')
   assert.equal(byCategory.length, 2)
-  assert.ok(byCategory.every((item) => item.categoryName === '客服回复'))
+  assert.ok(byCategory.every((item) => item.categoryName === '排障与验证'))
 
-  const multiline = searchPhrases(library, '方案已确认')
-  assert.equal(multiline.length, 1)
-  assert.ok(multiline[0].text.includes('\n'))
+  const byDetail = searchPhrases(library, '根因')
+  assert.equal(byDetail.length, 1)
+  assert.equal(byDetail[0].categoryName, '排障与验证')
 
-  const workId = categoryNamed(library, '工作协作').id
+  const workId = categoryNamed(library, '方案与审查').id
   assert.equal(searchPhrases(library, '对齐', workId).length, 1)
-  assert.equal(searchPhrases(library, '客服', workId).length, 0)
+  assert.equal(searchPhrases(library, '排障', workId).length, 0)
   assert.equal(searchPhrases(library, '不存在的词').length, 0)
   assert.equal(searchPhrases(library, '对齐', 'missing-category').length, 0)
 
@@ -249,9 +265,9 @@ test('import merges by category name and phrase text with deduplication', () => 
     version: 1,
     categories: [
       {
-        name: ' 工作协作 ',
+        name: ' 方案与审查 ',
         phrases: [
-          '方便的话，我们约个时间对齐一下细节。',
+          '请先对比方案复杂度和取舍，对齐后再动手改代码。',
           '新短语',
           { text: '对象短语' },
           '新短语',
@@ -269,7 +285,7 @@ test('import merges by category name and phrase text with deduplication', () => 
   assert.equal(result.skippedDuplicates, 2)
   assert.equal(JSON.stringify(exportLibrary(base)), before)
 
-  const work = categoryNamed(result.library, '工作协作')
+  const work = categoryNamed(result.library, '方案与审查')
   assert.deepEqual(
     work.phrases.slice(-2).map((phrase) => phrase.text),
     ['新短语', '对象短语'],
@@ -406,6 +422,49 @@ test('library byte limit and single phrase limit are enforced without mutating i
   }
   assert.throws(
     () => serializeLibrary(oversized),
+    (error) => error instanceof LibraryError && error.code === 'limit_exceeded',
+  )
+})
+
+test('library capacity is 128 KiB of UTF-8 JSON including structure', () => {
+  assert.equal(LIMITS.maxBytes, 128 * 1024)
+  const build = (lastText) => ({
+    categories: [
+      {
+        id: 'cat',
+        name: '分类',
+        phrases: [
+          ...Array.from({ length: 5 }, (_, index) => ({
+            id: `p${index}`,
+            text: '中'.repeat(LIMITS.maxPhraseChars),
+          })),
+          { id: 'p5', text: lastText },
+        ],
+      },
+    ],
+  })
+  const base = build('x')
+  const baseWithoutLast = {
+    categories: [
+      {
+        id: 'cat',
+        name: '分类',
+        phrases: base.categories[0].phrases.slice(0, 5),
+      },
+    ],
+  }
+  const wrapperBytes =
+    libraryByteSize(base) - libraryByteSize(baseWithoutLast) - byteLength('x')
+  const remaining = LIMITS.maxBytes - libraryByteSize(baseWithoutLast) - wrapperBytes
+  assert.ok(remaining > 0 && remaining <= LIMITS.maxPhraseChars * 3)
+  const fittingText =
+    '中'.repeat(Math.floor(remaining / 3)) + 'a'.repeat(remaining % 3)
+  assert.ok(fittingText.length <= LIMITS.maxPhraseChars)
+  const atLimit = build(fittingText)
+  assert.equal(libraryByteSize(atLimit), LIMITS.maxBytes)
+  assert.equal(byteLength(serializeLibrary(atLimit)), LIMITS.maxBytes)
+  assert.throws(
+    () => serializeLibrary(build(`${fittingText}a`)),
     (error) => error instanceof LibraryError && error.code === 'limit_exceeded',
   )
 })
