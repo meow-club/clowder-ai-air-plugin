@@ -39,18 +39,36 @@ export function checkPlugin(url, id, slot) {
     version: { type: 'string', pattern: '^\\d+\\.\\d+\\.\\d+$' },
     name: names,
     description: names,
+    color: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' },
+    icon: { type: 'string', pattern: '^assets/[a-z0-9._-]+\\.png$' },
     capabilities: { const: [capability] },
     [type]: { type: 'array', minItems: 1, maxItems: 1, items: object(surface) },
   }
-  const validate = new Ajv({ strict: true }).compile(object(properties))
+  const schema = object(properties)
+  schema.required = schema.required.filter((key) => key !== 'color' && key !== 'icon')
+  const validate = new Ajv({ strict: true }).compile(schema)
   assert.ok(validate(m), JSON.stringify(validate.errors))
   for (const patch of [
     { schemaVersion: 1 },
     { hooks: ['turn.after'] },
     { capabilities: ['mcp-server'] },
     { [type]: [{ ...m[type][0], entry: '../other/index.html' }] },
+    { icon: '../icon.png' },
+    { icon: 'assets/icon.jpg' },
+    { icon: '/assets/icon.png' },
+    { color: '2563EB' },
+    { color: '#2563E' },
   ]) {
     assert.equal(validate({ ...m, ...patch }), false)
+  }
+  if (m.icon) {
+    const png = readFileSync(new URL('../' + m.icon, url))
+    assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    assert.equal(png.subarray(12, 16).toString('ascii'), 'IHDR')
+    assert.equal(png.readUInt32BE(16), 128)
+    assert.equal(png.readUInt32BE(20), 128)
+    assert.equal(png[24], 8)
+    assert.equal(png[25], 6)
   }
   const entries = JSON.parse(read('../../clowder-plugins.json')).plugins.filter((p) => p.id === id)
   assert.deepEqual(entries, [{ id, path: 'plugins/' + id, name: m.name, description: m.description }])
