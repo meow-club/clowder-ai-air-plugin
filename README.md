@@ -7,8 +7,6 @@ External CLI harnesses and standalone extensions for [Clowder Air](https://githu
 | Plugin | ID | Protocol | Highlights |
 |---|---|---|---|
 | **iCode** | `icode` | ACP (`icode acp --approval bypass`) | `models/*.yaml` discovery, BYOK API Provider sync, isolated runtime |
-| **CodeAgent** | `codeagent` | ACP (`codeagent --acp`) | DevUC OAuth isolated login, enterprise cache model probe, multi-account |
-| **Relay Agent** | `relay` | ACP (`relay-acp`) | W3 OAuth isolated login, `config.json` model probe, multi-account |
 | [快捷用语](plugins/quick-phrases) | `quick-phrases` | Manifest v2 · composer_toolbar | Search, organize and insert text into the current draft |
 | [GenOffice](plugins/genoffice) | `genoffice` | Manifest v2 · content provider | Offline DOCX, PPTX and XLSX previews and tracked DOCX copies |
 
@@ -53,9 +51,9 @@ clowder plugin install meow-club/clowder-ai-air-plugin
 Install specific plugin(s) only:
 
 ```bash
-clowder plugin install meow-club/clowder-ai-air-plugin --only icode,relay
+clowder plugin install meow-club/clowder-ai-air-plugin --only icode,quick-phrases
 # or by subpath:
-clowder plugin install https://github.com/meow-club/clowder-ai-air-plugin --path plugins/codeagent
+clowder plugin install https://github.com/meow-club/clowder-ai-air-plugin --path plugins/icode
 ```
 
 Check for updates & upgrade:
