@@ -4,6 +4,12 @@
   "description": "Clowder Air CLI harnesses and standalone extension plugins.",
   "plugins": [
     {
+      "id": "codearts",
+      "path": "plugins/codearts",
+      "name": "CodeArts",
+      "description": "Huawei Cloud CodeArts CLI harness via local serve-to-ACP bridge, OpenCode Library sync, Magpie-style provider whitelist hook, and real credit quota visibility."
+    },
+    {
       "id": "icode",
       "path": "plugins/icode",
       "name": "iCode",

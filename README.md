@@ -6,6 +6,7 @@ External CLI harnesses and standalone extensions for [Clowder Air](https://githu
 
 | Plugin | ID | Protocol | Highlights |
 |---|---|---|---|
+| **[CodeArts](plugins/codearts)** | `codearts` | ACP Bridge (`codearts serve`) | Serve-to-ACP stdio bridge, OpenCode Library sync, Magpie-style `enabled_providers` whitelist hook, real Huawei Cloud credit/free-pool quota |
 | **iCode** | `icode` | ACP (`icode acp --approval bypass`) | `models/*.yaml` discovery, BYOK API Provider sync, isolated runtime |
 | [快捷用语](plugins/quick-phrases) | `quick-phrases` | Manifest v2 · composer_toolbar | Search, organize and insert text into the current draft |
 | [GenOffice](plugins/genoffice) | `genoffice` | Manifest v2 · content provider | Offline DOCX, PPTX and XLSX previews and tracked DOCX copies |
