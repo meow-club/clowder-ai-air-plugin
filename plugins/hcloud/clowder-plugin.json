@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 2,
+  "id": "hcloud",
+  "version": "1.0.0",
+  "name": "Huawei Cloud KooCLI (hcloud)",
+  "description": "华为云官方命令行工具 KooCLI（hcloud）全生命周期工具包：安装插件自动装好 hcloud CLI 与配套 Skill，卸载自动清理。",
+  "author": "meow-club",
+  "homepage": "https://github.com/meow-club/clowder-ai-air-plugin/tree/main/plugins/hcloud",
+  "kind": "extension",
+  "color": "#C7000B",
+  "icon": "assets/icon.svg",
+  "skills": [
+    "skills/hcloud"
+  ],
+  "hook": {
+    "command": [
+      "node",
+      "hook.mjs"
+    ],
+    "timeoutSeconds": 120,
+    "actions": [
+      "install",
+      "update",
+      "uninstall"
+    ]
+  }
+}

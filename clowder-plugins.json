@@ -26,6 +26,12 @@
       "path": "plugins/genoffice",
       "name": "GenOffice",
       "description": "离线阅读 Word、PowerPoint 和 Excel，另存带修订的 DOCX 副本。"
+    },
+    {
+      "id": "hcloud",
+      "path": "plugins/hcloud",
+      "name": "Huawei Cloud KooCLI (hcloud)",
+      "description": "华为云官方命令行工具 KooCLI（hcloud）全生命周期工具包：安装自动装好 hcloud CLI 与配套 Skill，卸载自动清理。"
     }
   ]
 }

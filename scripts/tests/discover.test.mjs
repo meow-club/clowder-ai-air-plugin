@@ -28,6 +28,13 @@ test('v2 discovery never invents an ACP capability or accepts unsafe entry paths
     }
   }
   assert.equal(validateManifest({ id: 'test', name: 'Test', schemaVersion: 2 }), null)
+  const hcloud = JSON.parse(readFileSync(new URL('../../plugins/hcloud/clowder-plugin.json', import.meta.url), 'utf8'))
+  const parsedHcloud = validateManifest(hcloud)
+  assert.equal(parsedHcloud.kind, 'extension')
+  assert.equal(parsedHcloud.hasHook, true)
+  assert.deepEqual(parsedHcloud.capabilities, ['技能包', '工具生命周期'])
+  assert.equal(validateManifest({ ...hcloud, skills: ['../escape'] }), null)
+  assert.equal(validateManifest({ ...hcloud, hook: { command: ['node', 'x.mjs'], actions: ['unknown_action'] } }), null)
   const cli = { id: 'test', name: 'Test', binary: { name: 'cli' } }
   assert.equal(validateManifest(cli).kind, 'cli-harness')
   assert.equal(validateManifest({ ...cli, schemaVersion: 3 }), null)
