@@ -3,7 +3,7 @@
   "id": "codearts",
   "version": "1.0.0",
   "name": "CodeArts",
-  "description": "Huawei Cloud CodeArts CLI harness via local serve-to-ACP bridge, with OpenCode Library sync, Magpie-style enabled_providers whitelist hook, and real credit/free-pool quota visibility",
+  "description": "接入 CodeArts 协作成员。",
   "author": "liu-zhengdong",
   "homepage": "https://github.com/meow-club/clowder-ai-air-plugin",
   "kind": "cli-harness",
