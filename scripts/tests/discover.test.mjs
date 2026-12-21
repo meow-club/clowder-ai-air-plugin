@@ -38,4 +38,20 @@ test('v2 discovery never invents an ACP capability or accepts unsafe entry paths
   const cli = { id: 'test', name: 'Test', binary: { name: 'cli' } }
   assert.equal(validateManifest(cli).kind, 'cli-harness')
   assert.equal(validateManifest({ ...cli, schemaVersion: 3 }), null)
+
+  // Bare installUrl link alone must not advertise 一键安装 or 版本升级.
+  const linkOnly = validateManifest({
+    ...cli,
+    cliUpdate: { installUrl: 'https://example.invalid/download', installHint: 'go to website' },
+  })
+  assert.equal(linkOnly.capabilities.includes('一键安装'), false)
+  assert.equal(linkOnly.capabilities.includes('版本升级'), false)
+
+  // CodeArts advertises full in-app install, upgrade, lifecycle, and direct usage capabilities.
+  const codearts = JSON.parse(readFileSync(new URL('../../plugins/codearts/clowder-plugin.json', import.meta.url), 'utf8'))
+  const parsedCodearts = validateManifest(codearts)
+  assert.equal(parsedCodearts.kind, 'cli-harness')
+  for (const cap of ['CLI 运行 (ACP)', '资源库写回', 'API 服务商同步', '用量管理', '一键安装', '版本升级', '工具生命周期']) {
+    assert.ok(parsedCodearts.capabilities.includes(cap), `expected codearts capability ${cap}, got ${parsedCodearts.capabilities.join(', ')}`)
+  }
 })

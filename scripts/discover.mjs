@@ -62,14 +62,56 @@ function buildRawIconURL(repo, branch, subpath, relIcon) {
 
 function summarizeCapabilities(mf) {
   const caps = [];
+  const actions = new Set(
+    Array.isArray(mf?.hook?.actions)
+      ? mf.hook.actions.map((a) => String(a).trim().toLowerCase())
+      : [],
+  );
+  const hasCmd = Boolean(
+    mf?.hook &&
+      ((Array.isArray(mf.hook.command) && mf.hook.command.length > 0) ||
+        (mf.hook.commandByOs && Object.keys(mf.hook.commandByOs).length > 0)),
+  );
+  const supportsAction = (name) => hasCmd && actions.has(name);
+
   const proto = String(mf?.runtime?.protocol || "acp").toUpperCase();
   caps.push(`CLI 运行 (${proto})`);
   if (mf?.library) caps.push("资源库写回");
   if (mf?.accounts) {
     caps.push(mf.accounts.acceptsApiProviders ? "API 服务商同步" : "多账号隔离");
   }
-  if (mf?.cliUpdate) caps.push("版本升级");
+  const hasUsage =
+    (String(mf?.usage?.mode || "").toLowerCase() === "direct" && supportsAction("fetch_usage")) ||
+    (Boolean(mf?.accounts?.supportsQuota) && supportsAction("probe_quota"));
+  if (hasUsage) caps.push("用量管理");
+
+  const cu = mf?.cliUpdate;
+  const hasOneClickInstall =
+    supportsAction("install_cli") ||
+    Boolean(cu?.installScript && (String(cu.installScript.unix || "").trim() || String(cu.installScript.windows || "").trim())) ||
+    (Array.isArray(cu?.npm) && cu.npm.length > 0) ||
+    (Array.isArray(cu?.brew) && cu.brew.length > 0) ||
+    (Array.isArray(cu?.winget) && cu.winget.length > 0) ||
+    Boolean(String(cu?.pypi || "").trim());
+  if (hasOneClickInstall) caps.push("一键安装");
+
+  const hasVersionUpgrade =
+    supportsAction("check_latest") ||
+    supportsAction("update_cli") ||
+    Boolean(cu?.selfUpdate && Array.isArray(cu.selfUpdate.args) && cu.selfUpdate.args.length > 0) ||
+    (Array.isArray(cu?.npm) && cu.npm.length > 0) ||
+    (Array.isArray(cu?.brew) && cu.brew.length > 0) ||
+    (Array.isArray(cu?.winget) && cu.winget.length > 0) ||
+    Boolean(String(cu?.pypi || "").trim());
+  if (hasVersionUpgrade) caps.push("版本升级");
+
   if (mf?.catCafe) caps.push("猫咖主题");
+  if (Array.isArray(mf?.skills) && mf.skills.length > 0) caps.push("技能包");
+  if (Array.isArray(mf?.mcpServers) && mf.mcpServers.length > 0) caps.push("MCP 服务");
+  if (supportsAction("install") || supportsAction("update") || supportsAction("uninstall")) {
+    caps.push("工具生命周期");
+  }
+  if (Array.isArray(mf?.settings) && mf.settings.length > 0) caps.push("配置表单");
   return caps;
 }
 

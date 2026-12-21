@@ -95,3 +95,11 @@ my-cli/
   ```json
   {"ok":true,"result":{...}}
   ```
+
+## Recommended Plugin Capabilities (推荐能力规范)
+
+对外发布 CLI 成员或工具插件时，**不要只放一个跳转官网下载的 `installUrl` 外链**，优先在插件内做成端到端闭环：
+
+- **下载安装与卸载一条龙**：通过 `install` / `update` / `uninstall` 生命周期钩子与 `install_cli` / `check_latest` / `update_cli` 钩子（或 `cliUpdate.installScript` / 包管理器声明）实现猫咖内一键下载安装、版本检测、原地升级与安全卸载（复用用户既有安装，卸载仅清理插件托管的二进制与 PATH，绝不删用户凭据与配置）。
+- **用量与额度管理**：若目标工具或平台提供配额/积分查询接口，优先声明 `usage.mode: "direct"` + `fetch_usage` 与 `accounts.supportsQuota: true` + `probe_quota`，让用户直接在猫咖「用量」与「账号」页查看真实额度。
+- **开箱即用**：补齐 `library` 资源库写回（指令 / MCP / Skills）与 `accounts` 登录隔离，尽量让用户装完插件即可完成「安装 → 登录 → 使用 → 看额度 → 升级 → 卸载」全流程。
