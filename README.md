@@ -10,6 +10,7 @@ External CLI harnesses and standalone extensions for [Clowder Air](https://githu
 | **iCode** | `icode` | ACP (`icode acp --approval bypass`) | `models/*.yaml` discovery, BYOK API Provider sync, isolated runtime |
 | [快捷用语](plugins/quick-phrases) | `quick-phrases` | Manifest v2 · composer_toolbar | Search, organize and insert text into the current draft |
 | [GenOffice](plugins/genoffice) | `genoffice` | Manifest v2 · content provider | Offline DOCX, PPTX and XLSX previews and tracked DOCX copies |
+| **[Huawei Cloud KooCLI](plugins/hcloud)** | `hcloud` | Manifest v2 · lifecycle + skill | Auto-installs/updates/uninstalls official `hcloud` CLI (SHA-256 verified, respects existing user installs) and auto-syncs the bundled `hcloud` Skill |
 
 ### Manifest v2 extensions
 

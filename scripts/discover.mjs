@@ -73,10 +73,18 @@ function summarizeCapabilities(mf) {
   return caps;
 }
 
+const ALLOWED_EXTENSION_HOOK_ACTIONS = new Set([
+  "install",
+  "update",
+  "uninstall",
+  "feedback_status",
+  "feedback_submit",
+  "discover_plugins",
+]);
+
 function extensionCapabilities(mf) {
-  // Publish only self-contained surfaces here. Don't silently discard other
-  // permissions, hooks or a process capability from a combined manifest.
-  if (mf.hook || "permissions" in mf ||
+  // Reject unknown/unapproved permission or process fields on v2 extensions.
+  if ("permissions" in mf ||
       [mf.hooks, mf.mcpServers].some(v => v != null && (!Array.isArray(v) || v.length))) return null;
   const caps = [];
   const seen = new Set();
@@ -98,6 +106,28 @@ function extensionCapabilities(mf) {
       }
     }
     if (surfaces.length) caps.push(key === "uiSlots" ? "ui-slot" : "content-provider");
+  }
+  if (mf.skills != null) {
+    if (!Array.isArray(mf.skills)) return null;
+    const skillNames = new Set();
+    for (const rel of mf.skills) {
+      if (typeof rel !== "string" || safeRelPath(rel) !== rel) return null;
+      const base = path.posix.basename(rel);
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(base) || skillNames.has(base)) return null;
+      skillNames.add(base);
+    }
+    if (mf.skills.length) caps.push("技能包");
+  }
+  if (mf.hook != null) {
+    const actions = Array.isArray(mf.hook.actions) ? mf.hook.actions.map((a) => String(a).trim().toLowerCase()) : [];
+    const hasCmd = (Array.isArray(mf.hook.command) && mf.hook.command.length > 0) ||
+      (mf.hook.commandByOs && Object.keys(mf.hook.commandByOs).length > 0);
+    if (!hasCmd || actions.length === 0 || !actions.every((a) => ALLOWED_EXTENSION_HOOK_ACTIONS.has(a))) {
+      return null;
+    }
+    if (actions.some((a) => a === "install" || a === "update" || a === "uninstall")) {
+      caps.push("工具生命周期");
+    }
   }
   if (mf.kind && mf.kind !== "extension" && !caps.includes(mf.kind)) return null;
   if (mf.capabilities != null && (!Array.isArray(mf.capabilities) ||
