@@ -24,8 +24,17 @@ import {
   writeJsonObject,
 } from "./lib/config.mjs";
 import { fetchCodeArtsQuota } from "./lib/signer.mjs";
+import {
+  checkLatestCodearts,
+  installCodeartsCLI,
+  uninstallCodeartsPlugin,
+} from "./lib/installer.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+function emitStderrProgress(pct, step) {
+  process.stderr.write(`PROGRESS:${Math.max(0, Math.min(100, Math.round(pct)))}:${step}\n`);
+}
 
 function activeProviderKey(prov) {
   if (!Array.isArray(prov?.keys)) return null;
@@ -39,18 +48,89 @@ function providerSlug(prov) {
 }
 
 export async function handle(req, deps = {}) {
-  const fetcher = deps.fetcher || fetch;
+  const fetcher = deps.fetcher;
+  const quotaFetcher = deps.fetcher || fetch;
   const cfgDir = resolveConfigDir(req.configDir);
   const pluginDir = req.pluginDir || __dirname;
   const providerHookPath = path.join(pluginDir, "codearts-provider-hook.mjs");
+  const progress = deps.onProgress || emitStderrProgress;
 
   switch (req.action) {
+    case "install":
+      return await installCodeartsCLI({
+        mode: "lifecycle-install",
+        configDir: cfgDir,
+        binPath: req.binPath,
+        platform: deps.platform,
+        arch: deps.arch,
+        homeDir: deps.homeDir,
+        env: deps.env,
+        fetcher,
+        onProgress: deps.onProgress,
+      });
+
+    case "update":
+      return await installCodeartsCLI({
+        mode: "lifecycle-update",
+        configDir: cfgDir,
+        binPath: req.binPath,
+        platform: deps.platform,
+        arch: deps.arch,
+        homeDir: deps.homeDir,
+        env: deps.env,
+        fetcher,
+        onProgress: deps.onProgress,
+      });
+
+    case "uninstall":
+      return uninstallCodeartsPlugin({
+        configDir: cfgDir,
+        pluginDir,
+        platform: deps.platform,
+        homeDir: deps.homeDir,
+        env: deps.env,
+      });
+
+    case "check_latest": {
+      const info = await checkLatestCodearts({
+        platform: deps.platform,
+        arch: deps.arch,
+        env: deps.env,
+        fetcher,
+      });
+      return { version: info.version, url: info.url };
+    }
+
+    case "install_cli":
+      return await installCodeartsCLI({
+        mode: "cli-install",
+        configDir: cfgDir,
+        binPath: req.binPath,
+        platform: deps.platform,
+        arch: deps.arch,
+        homeDir: deps.homeDir,
+        env: deps.env,
+        fetcher,
+        onProgress: progress,
+      });
+
+    case "update_cli":
+      return await installCodeartsCLI({
+        mode: "cli-update",
+        configDir: cfgDir,
+        binPath: req.binPath,
+        platform: deps.platform,
+        arch: deps.arch,
+        homeDir: deps.homeDir,
+        env: deps.env,
+        fetcher,
+        onProgress: progress,
+      });
+
     case "resolve_launch": {
       const codeartsBin = resolveCodeartsBinary(req.binPath);
       if (!codeartsBin) {
-        throw new Error(
-          "未检测到 CodeArts CLI (codearts)，请先按华为云官方文档安装：https://support.huaweicloud.com/usermanual-cli/codeartsagent_cli_0001.html",
-        );
+        throw new Error("未检测到 CodeArts CLI (codearts)，请在「设置 → CLI 工具」点击下载安装");
       }
       return {
         binary: process.execPath,
@@ -339,7 +419,7 @@ export async function handle(req, deps = {}) {
           markLapsed: false,
         };
       }
-      const res = await fetchCodeArtsQuota(cred, fetcher);
+      const res = await fetchCodeArtsQuota(cred, quotaFetcher);
       return {
         quota: {
           ...(res.plan ? { plan: res.plan } : {}),
@@ -376,7 +456,7 @@ export async function handle(req, deps = {}) {
             : "尚未登录 CodeArts 账号",
         };
       }
-      const res = await fetchCodeArtsQuota(cred, fetcher);
+      const res = await fetchCodeArtsQuota(cred, quotaFetcher);
       return {
         provider: "codearts",
         name: "CodeArts",

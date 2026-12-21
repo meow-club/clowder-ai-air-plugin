@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "codearts",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "CodeArts",
   "description": "接入 CodeArts 协作成员。",
   "author": "liu-zhengdong",
@@ -77,8 +77,12 @@
     "delegatedNote": "通过华为云 CodeArts 官方积分与免费池接口读取真实剩余额度"
   },
   "cliUpdate": {
-    "installHint": "按华为云 CodeArts Agent CLI 官方文档安装，已安装后可直接使用 codearts upgrade 升级",
-    "installUrl": "https://support.huaweicloud.com/usermanual-cli/codeartsagent_cli_0001.html",
+    "nativeSource": "huaweicloud.com",
+    "installScript": {
+      "unix": "sh -c \"$(curl -L https://cnnorth4-cloudide-marketplace.obs.cn-north-4.myhuaweicloud.com/codearts/cli_tui/install_script/install.sh)\"",
+      "windows": "irm https://cnnorth4-cloudide-marketplace.obs.cn-north-4.myhuaweicloud.com/codearts/cli_tui/install_script/install.ps1 | iex",
+      "source": "huaweicloud.com"
+    },
     "selfUpdate": {
       "pathContains": [".codeartsdoer", "codearts"],
       "args": ["upgrade"]
@@ -86,8 +90,14 @@
   },
   "hook": {
     "command": ["node", "hook.mjs"],
-    "timeoutSeconds": 20,
+    "timeoutSeconds": 300,
     "actions": [
+      "install",
+      "update",
+      "uninstall",
+      "check_latest",
+      "install_cli",
+      "update_cli",
       "resolve_launch",
       "check_auth",
       "probe_models",

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -14,6 +16,15 @@ import {
 import { ClowderCodeArtsProviders } from "../codearts-provider-hook.mjs";
 import { handle } from "../hook.mjs";
 import { parseCodeartsModelsOutput } from "../lib/config.mjs";
+import {
+  compareVersions,
+  deployExtractedFiles,
+  detectTargetPlatform,
+  extractVersionFromURL,
+  managedBinaryPath,
+  selectReleaseEntry,
+  stateFilePath,
+} from "../lib/installer.mjs";
 import { fetchCodeArtsQuota, isSignedHostUrl, mapUsageToQuota, signFor } from "../lib/signer.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -242,4 +253,232 @@ test("parseCodeartsModelsOutput extracts model IDs and labels cleanly", () => {
   assert.equal(parsed.length, 2);
   assert.equal(parsed[0].id, "huaweicloud-maas/GLM-5.2");
   assert.equal(parsed[1].label, "智速模式");
+});
+
+function makeCodeartsArchive(tmpDir, { version, platform, arch }) {
+  const stage = path.join(tmpDir, `stage-${version}`);
+  fs.mkdirSync(stage, { recursive: true });
+  const isWin = platform === "win32";
+  if (isWin) {
+    fs.writeFileSync(path.join(stage, "agentkernel.exe"), `MZ-fake-codearts-${version}`, "utf8");
+    fs.writeFileSync(path.join(stage, "codearts"), "#!/bin/sh\necho codearts\n", "utf8");
+    fs.writeFileSync(path.join(stage, "codearts.cmd"), "@echo off\r\necho codearts\r\n", "utf8");
+    fs.writeFileSync(path.join(stage, "win32-x64-@primno+dpapi.node"), "dpapi-x64", "utf8");
+    fs.writeFileSync(path.join(stage, "win32-arm64-@primno+dpapi.node"), "dpapi-arm64", "utf8");
+    const name = `codearts-install-${version}-win32-${arch}.zip`;
+    const out = path.join(tmpDir, name);
+    const tarBin = process.platform === "win32" ? "tar.exe" : "tar";
+    const r = spawnSync(tarBin, ["-a", "-cf", out, "-C", stage, "."], { windowsHide: true });
+    assert.equal(r.status, 0, `create zip fixture failed: ${r.stderr}`);
+    return { name, bytes: fs.readFileSync(out) };
+  }
+  const kernel = path.join(stage, "agentkernel");
+  const launcher = path.join(stage, "codearts");
+  fs.writeFileSync(kernel, `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "codearts ${version}"; exit 0; fi\n`, "utf8");
+  fs.writeFileSync(launcher, `#!/bin/sh\nexec "$(dirname "$0")/bin/codearts" "$@"\n`, "utf8");
+  fs.chmodSync(kernel, 0o755);
+  fs.chmodSync(launcher, 0o755);
+  const name = `codearts-install-${version}-${platform}-${arch}.tar.gz`;
+  const out = path.join(tmpDir, name);
+  const r = spawnSync("tar", ["-czf", out, "-C", stage, "agentkernel", "codearts"], { windowsHide: true });
+  assert.equal(r.status, 0, `create tar.gz fixture failed: ${r.stderr}`);
+  return { name, bytes: fs.readFileSync(out) };
+}
+
+test("installer platform detection, version extraction, and version comparison", () => {
+  assert.equal(
+    extractVersionFromURL("https://codearts-agent-obs-cdn.huaweicloud.com/codearts/cli_tui/latest/codearts-install-26.12.5-darwin-arm64.tar.gz"),
+    "26.12.5",
+  );
+  assert.equal(compareVersions("26.12.5", "26.12.4"), 1);
+  assert.equal(compareVersions("26.12.5", "26.12.5"), 0);
+  assert.equal(compareVersions("26.12.4", "26.12.10"), -1);
+
+  const linuxMusl = detectTargetPlatform({ platform: "linux", arch: "x64", hasAvx2: false, isMusl: true });
+  assert.equal(linuxMusl.osName, "linux");
+  assert.deepEqual(linuxMusl.archCandidates.slice(0, 2), ["x64-baseline-musl", "x64-musl"]);
+
+  const darwinRosetta = detectTargetPlatform({ platform: "darwin", arch: "x64", isRosetta: true });
+  assert.deepEqual(darwinRosetta.archCandidates, ["arm64"]);
+
+  const hit = selectReleaseEntry(
+    [
+      { os: "linux", arch: "x64-baseline-musl", url: "https://example.invalid/codearts-install-26.12.5-linux-x64-musl-baseline.tar.gz" },
+      { os: "darwin", arch: "arm64", url: "https://example.invalid/codearts-install-26.12.5-darwin-arm64.tar.gz" },
+    ],
+    linuxMusl,
+  );
+  assert.equal(hit?.version, "26.12.5");
+  assert.equal(hit?.arch, "x64-baseline-musl");
+});
+
+test("installer lifecycle: check_latest, install, update (skip & upgrade), install_cli progress, and uninstall preserving user data", async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "clowder-ca-lifecycle-"));
+  const home = path.join(tmp, "home");
+  const cfgDir = path.join(home, ".codeartsdoer");
+  const installDir = path.join(cfgDir, "installers");
+  const rcFile = path.join(home, ".zshrc");
+  fs.mkdirSync(path.join(cfgDir, "cli-data"), { recursive: true });
+  fs.writeFileSync(rcFile, "# existing zshrc\n", "utf8");
+  const userAuth = path.join(cfgDir, "cli-data", "auth.json");
+  fs.writeFileSync(userAuth, '{"inferhub-provider":{"type":"oauth"}}', "utf8");
+  const hookRef = path.join(PLUGIN_DIR, "codearts-provider-hook.mjs");
+  const cfgPath = path.join(cfgDir, "codearts_cli.json");
+  fs.writeFileSync(cfgPath, JSON.stringify({ model: "custom/m1", plugin: [hookRef, "/keep/other.mjs"] }), "utf8");
+
+  const arch = process.arch === "arm64" ? "arm64" : "x64";
+  const plat = process.platform === "win32" ? "win32" : process.platform;
+  let currentPkg = makeCodeartsArchive(tmp, { version: "26.12.5", platform: plat, arch });
+  let downloadHits = 0;
+
+  const server = http.createServer((req, res) => {
+    if (req.url === "/versioninfo.json") {
+      const addr = server.address();
+      const base = `http://127.0.0.1:${addr.port}`;
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify([
+          { os: plat, arch, url: `${base}/${currentPkg.name}` },
+          { os: plat, arch: `${arch}-baseline`, url: `${base}/${currentPkg.name}` },
+          { os: plat, arch: `${arch}-musl`, url: `${base}/${currentPkg.name}` },
+        ]),
+      );
+      return;
+    }
+    if (req.url === `/${currentPkg.name}`) {
+      downloadHits += 1;
+      res.writeHead(200, { "Content-Type": "application/octet-stream" });
+      res.end(currentPkg.bytes);
+      return;
+    }
+    res.writeHead(404);
+    res.end("not found");
+  });
+
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const addr = server.address();
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  try {
+    const env = {
+      ...process.env,
+      PATH: "",
+      Path: "",
+      SHELL: "/bin/zsh",
+      CODEARTS_PLUGIN_VERSION_URL: `${baseUrl}/versioninfo.json`,
+      CODEARTS_PLUGIN_INSTALL_DIR: installDir,
+      CODEARTS_PLUGIN_SKIP_DEFAULT_SCAN: "1",
+      ...(plat === "win32" ? { CODEARTS_PLUGIN_SKIP_PATH: "1", CODEARTS_PLUGIN_SKIP_PROBE: "1" } : {}),
+    };
+    const deps = { homeDir: home, env, platform: plat, arch };
+
+    // 1. check_latest
+    const latest = await handle({ action: "check_latest", configDir: cfgDir, pluginDir: PLUGIN_DIR }, deps);
+    assert.equal(latest.version, "26.12.5");
+
+    // 2. install lifecycle hook downloads & deploys binary + default configs + PATH block
+    const ins = await handle({ action: "install", configDir: cfgDir, pluginDir: PLUGIN_DIR }, deps);
+    assert.equal(ins.status, "installed");
+    assert.equal(ins.managed, true);
+    assert.equal(ins.version, "26.12.5");
+    assert.equal(fs.existsSync(managedBinaryPath(installDir, plat)), true);
+    assert.equal(fs.existsSync(stateFilePath(cfgDir, home)), true);
+    assert.equal(fs.existsSync(path.join(cfgDir, "cli-data", "storage", "permission", "config.json")), true);
+    assert.equal(fs.existsSync(path.join(cfgDir, "cli-data", "storage", "sandbox", "config.json")), true);
+    if (plat !== "win32") {
+      assert.match(fs.readFileSync(rcFile, "utf8"), /clowder-codearts-plugin/);
+    }
+    assert.equal(downloadHits, 1);
+
+    // 3. update lifecycle hook skips re-download when version is unchanged
+    const updSame = await handle({ action: "update", configDir: cfgDir, pluginDir: PLUGIN_DIR }, deps);
+    assert.equal(updSame.status, "up-to-date");
+    assert.equal(downloadHits, 1);
+
+    // 4. update_cli upgrades to newer version and emits progress steps
+    currentPkg = makeCodeartsArchive(tmp, { version: "26.12.6", platform: plat, arch });
+    const progressSteps = [];
+    const updNew = await handle(
+      { action: "update_cli", configDir: cfgDir, pluginDir: PLUGIN_DIR },
+      { ...deps, onProgress: (pct, step) => progressSteps.push({ pct, step }) },
+    );
+    assert.equal(updNew.status, "updated");
+    assert.equal(updNew.version, "26.12.6");
+    assert.equal(downloadHits, 2);
+    assert.ok(progressSteps.some((p) => p.pct >= 80));
+
+    // 5. uninstall removes managed installers + PATH block + stale provider hook, preserves user auth/config
+    const uni = await handle({ action: "uninstall", configDir: cfgDir, pluginDir: PLUGIN_DIR }, deps);
+    assert.equal(uni.status, "uninstalled");
+    assert.equal(fs.existsSync(installDir), false);
+    assert.equal(fs.existsSync(stateFilePath(cfgDir, home)), false);
+    assert.equal(fs.readFileSync(userAuth, "utf8"), '{"inferhub-provider":{"type":"oauth"}}');
+    const afterCfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+    assert.deepEqual(afterCfg.plugin, ["/keep/other.mjs"]);
+    if (plat !== "win32") {
+      assert.doesNotMatch(fs.readFileSync(rcFile, "utf8"), /clowder-codearts-plugin/);
+    }
+  } finally {
+    server.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("installer reuses pre-existing user codearts and never removes it on uninstall", async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "clowder-ca-external-"));
+  const home = path.join(tmp, "home");
+  const cfgDir = path.join(home, ".codeartsdoer");
+  const userBinDir = path.join(tmp, "user-bin");
+  const managedDir = path.join(cfgDir, "installers");
+  fs.mkdirSync(userBinDir, { recursive: true });
+  const userBin = path.join(userBinDir, process.platform === "win32" ? "codearts.exe" : "codearts");
+  fs.writeFileSync(userBin, "#!/bin/sh\necho 26.12.1\n", "utf8");
+  if (process.platform !== "win32") fs.chmodSync(userBin, 0o755);
+
+  try {
+    const env = {
+      ...process.env,
+      PATH: userBinDir,
+      Path: userBinDir,
+      CODEARTS_PLUGIN_INSTALL_DIR: managedDir,
+      CODEARTS_PLUGIN_SKIP_PATH: "1",
+      CODEARTS_PLUGIN_SKIP_PROBE: "1",
+      CODEARTS_PLUGIN_SKIP_DEFAULT_SCAN: "1",
+    };
+    const deps = { homeDir: home, env };
+
+    const ins = await handle({ action: "install", configDir: cfgDir, pluginDir: PLUGIN_DIR }, deps);
+    assert.equal(ins.status, "reused-existing");
+    assert.equal(ins.managed, false);
+    assert.equal(fs.existsSync(managedDir), false);
+
+    const uni = await handle({ action: "uninstall", configDir: cfgDir, pluginDir: PLUGIN_DIR }, deps);
+    assert.equal(uni.status, "skipped-external");
+    assert.equal(fs.existsSync(userBin), true);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("deployExtractedFiles places Windows binaries and dpapi prebuilds in official layout", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "clowder-ca-winlayout-"));
+  const extractDir = path.join(tmp, "extract");
+  const installDir = path.join(tmp, "installers");
+  fs.mkdirSync(path.join(extractDir, "nested"), { recursive: true });
+  fs.writeFileSync(path.join(extractDir, "nested", "agentkernel.exe"), "exe");
+  fs.writeFileSync(path.join(extractDir, "nested", "codearts"), "sh");
+  fs.writeFileSync(path.join(extractDir, "nested", "codearts.cmd"), "cmd");
+  fs.writeFileSync(path.join(extractDir, "nested", "win32-x64-@primno+dpapi.node"), "x64node");
+  fs.writeFileSync(path.join(extractDir, "nested", "win32-arm64-@primno+dpapi.node"), "arm64node");
+
+  try {
+    const deployed = deployExtractedFiles(extractDir, installDir, { platform: "win32" });
+    assert.equal(deployed, path.join(installDir, "bin", "codearts.exe"));
+    assert.equal(fs.readFileSync(deployed, "utf8"), "exe");
+    assert.equal(fs.readFileSync(path.join(installDir, "codearts.cmd"), "utf8"), "cmd");
+    assert.equal(fs.readFileSync(path.join(installDir, "bin", "prebuilds", "win32-x64", "@primno+dpapi.node"), "utf8"), "x64node");
+    assert.equal(fs.readFileSync(path.join(installDir, "bin", "prebuilds", "win32-arm64", "@primno+dpapi.node"), "utf8"), "arm64node");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

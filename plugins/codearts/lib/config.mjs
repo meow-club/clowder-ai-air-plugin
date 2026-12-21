@@ -315,6 +315,25 @@ export function ensureProviderHookInConfig(cfg, hookPath) {
   cfg.plugin = list;
 }
 
+export function removeProviderHookInConfig(cfg, hookPath) {
+  if (!cfg || !Array.isArray(cfg.plugin) || cfg.plugin.length === 0) return false;
+  const want = hookPath ? path.resolve(String(hookPath)).toLowerCase() : "";
+  const next = cfg.plugin.filter((entry) => {
+    if (typeof entry !== "string" || !entry.trim()) return false;
+    const norm = path.resolve(entry).toLowerCase();
+    if (want && norm === want) return false;
+    if (!want && path.basename(norm) === "codearts-provider-hook.mjs") return false;
+    return true;
+  });
+  if (next.length === cfg.plugin.length) return false;
+  if (next.length === 0) {
+    delete cfg.plugin;
+  } else {
+    cfg.plugin = next;
+  }
+  return true;
+}
+
 export function renderCodeartsProviderBlock(prov, apiKey) {
   const isAnthropic = String(prov.protocol || "").toLowerCase() === "anthropic-messages" || String(prov.protocol || "").toLowerCase() === "anthropic";
   const npm = isAnthropic ? "@ai-sdk/anthropic" : "@ai-sdk/openai-compatible";
