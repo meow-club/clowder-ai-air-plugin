@@ -7,13 +7,13 @@
       "id": "codearts",
       "path": "plugins/codearts",
       "name": "CodeArts",
-      "description": "Huawei Cloud CodeArts CLI harness via local serve-to-ACP bridge, OpenCode Library sync, Magpie-style provider whitelist hook, and real credit quota visibility."
+      "description": "接入 CodeArts 协作成员。"
     },
     {
       "id": "icode",
       "path": "plugins/icode",
       "name": "iCode",
-      "description": "iCode (chrys) ACP CLI harness with YAML model profile discovery and BYOK provider sync."
+      "description": "接入 iCode 协作成员。"
     },
     {
       "id": "quick-phrases",
@@ -30,8 +30,8 @@
     {
       "id": "hcloud",
       "path": "plugins/hcloud",
-      "name": "Huawei Cloud KooCLI (hcloud)",
-      "description": "华为云官方命令行工具 KooCLI（hcloud）全生命周期工具包：安装自动装好 hcloud CLI 与配套 Skill，卸载自动清理。"
+      "name": "华为云",
+      "description": "管理华为云资源。"
     }
   ]
 }

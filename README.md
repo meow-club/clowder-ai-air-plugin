@@ -6,11 +6,11 @@ External CLI harnesses and standalone extensions for [Clowder Air](https://githu
 
 | Plugin | ID | Protocol | Highlights |
 |---|---|---|---|
-| **[CodeArts](plugins/codearts)** | `codearts` | ACP Bridge (`codearts serve`) | Serve-to-ACP stdio bridge, OpenCode Library sync, Magpie-style `enabled_providers` whitelist hook, real Huawei Cloud credit/free-pool quota |
-| **iCode** | `icode` | ACP (`icode acp --approval bypass`) | `models/*.yaml` discovery, BYOK API Provider sync, isolated runtime |
-| [快捷用语](plugins/quick-phrases) | `quick-phrases` | Manifest v2 · composer_toolbar | Search, organize and insert text into the current draft |
-| [GenOffice](plugins/genoffice) | `genoffice` | Manifest v2 · content provider | Offline DOCX, PPTX and XLSX previews and tracked DOCX copies |
-| **[Huawei Cloud KooCLI](plugins/hcloud)** | `hcloud` | Manifest v2 · lifecycle + skill | Auto-installs/updates/uninstalls official `hcloud` CLI (SHA-256 verified, respects existing user installs) and auto-syncs the bundled `hcloud` Skill |
+| **[CodeArts](plugins/codearts)** | `codearts` | ACP Bridge (`codearts serve`) | 接入 CodeArts 协作成员 |
+| **iCode** | `icode` | ACP (`icode acp --approval bypass`) | 接入 iCode 协作成员 |
+| [快捷用语](plugins/quick-phrases) | `quick-phrases` | Manifest v2 · composer_toolbar | 按分类管理和搜索常用语，插入当前草稿 |
+| [GenOffice](plugins/genoffice) | `genoffice` | Manifest v2 · content provider | 离线阅读 Word、PowerPoint 和 Excel，另存带修订的 DOCX 副本 |
+| **[华为云](plugins/hcloud)** | `hcloud` | Manifest v2 · lifecycle + skill | 管理华为云资源 |
 
 ### Manifest v2 extensions
 
