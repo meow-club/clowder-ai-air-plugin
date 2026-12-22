@@ -1,6 +1,6 @@
 # Clowder Plugins
 
-External CLI harnesses and standalone extensions for [Clowder Air](https://github.com/meow-club/clowder-ai-air).
+External CLI harnesses and standalone extensions for [Clowder AI](https://github.com/zts212653/clowder-ai).
 
 ## Included Plugins
 
@@ -18,7 +18,7 @@ Use a host with Manifest v2 support. Each directory ships its own manifest,
 self-contained HTML entry and font license. Install only the IDs you want.
 
 ```sh
-clowder plugin install meow-club/clowder-ai-air-plugin --only quick-phrases,genoffice
+clowder plugin install zts212653/clowder-ai-plugins --only quick-phrases,genoffice
 ```
 
 No build or background process is needed at runtime. To rebuild the committed
@@ -47,15 +47,15 @@ local fonts.
 Install all plugins in this collection:
 
 ```bash
-clowder plugin install meow-club/clowder-ai-air-plugin
+clowder plugin install zts212653/clowder-ai-plugins
 ```
 
 Install specific plugin(s) only:
 
 ```bash
-clowder plugin install meow-club/clowder-ai-air-plugin --only icode,quick-phrases
+clowder plugin install zts212653/clowder-ai-plugins --only icode,quick-phrases
 # or by subpath:
-clowder plugin install https://github.com/meow-club/clowder-ai-air-plugin --path plugins/icode
+clowder plugin install https://github.com/zts212653/clowder-ai-plugins --path plugins/icode
 ```
 
 Check for updates & upgrade:

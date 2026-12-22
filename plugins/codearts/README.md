@@ -16,7 +16,7 @@
 ## 安装
 
 ```bash
-clowder plugin install meow-club/clowder-ai-air-plugin --only codearts
+clowder plugin install zts212653/clowder-ai-plugins --only codearts
 ```
 
 或直接在猫咖 **设置 → 插件 → 发现** 中搜索 `CodeArts` 点击安装（自动完成 CLI 部署）。

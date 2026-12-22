@@ -5,7 +5,7 @@
   "name": "iCode",
   "description": "接入 iCode 协作成员。",
   "author": "liu-zhengdong",
-  "homepage": "https://github.com/meow-club/clowder-ai-air-plugin",
+  "homepage": "https://github.com/zts212653/clowder-ai-plugins",
   "kind": "cli-harness",
   "color": "#8B5CF6",
   "icon": "assets/icon.png",
