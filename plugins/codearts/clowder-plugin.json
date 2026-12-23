@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "codearts",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "name": "CodeArts",
   "description": "接入 CodeArts 协作成员。",
   "author": "liu-zhengdong",

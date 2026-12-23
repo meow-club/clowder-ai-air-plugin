@@ -841,7 +841,7 @@ export async function installCodeartsCLI({
   const existing = findExistingCodeartsBinary({ binPath, installDir, platform, homeDir, env });
   const existingIsManaged = Boolean(prev?.managed && existing && isInsideDir(existing, installDir, platform));
 
-  if (mode === "lifecycle-install" && existing && !existingIsManaged) {
+  if ((mode === "lifecycle-install" || mode === "lifecycle-update") && existing && !existingIsManaged) {
     const version = probeInstalledVersion(existing, cfgDir, env);
     writeState(statePath, {
       managed: false,
