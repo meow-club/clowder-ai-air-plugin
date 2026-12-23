@@ -242,13 +242,30 @@ export function mapUsageToQuota(statsRaw, benefitRaw, { now = Date.now() } = {})
   };
 }
 
-export async function fetchCodeArtsQuota(cred, fetcher = fetch) {
+export async function fetchCodeArtsQuota(cred, fetcher = fetch, { borrowed = false } = {}) {
   if (!cred?.access_key_id || !cred?.secret_access_key) {
     return { error: "缺少 CodeArts 华为云凭据（AK/SK）", windows: [], markLapsed: false };
   }
+  const hasRefresh = Boolean(typeof cred.refresh_token === "string" && cred.refresh_token.trim());
   const expiresAt = vendorDate(cred.expires_at);
   if (expiresAt && expiresAt <= Date.now()) {
-    return { error: "CodeArts 临时凭据已过期，请重新登录或保持 Magpie/IDE 在线续期", windows: [], markLapsed: true };
+    if (borrowed) {
+      return {
+        error: "Magpie 中的 CodeArts 临时凭据已过期，暂无法查询积分（不影响本机 CLI 登录态）",
+        staleReason: "borrowed_expired",
+        windows: [],
+        markLapsed: false,
+      };
+    }
+    if (hasRefresh) {
+      return {
+        error: "CodeArts 临时访问凭据待 CLI 自动续期，暂无法查询积分",
+        staleReason: "refreshable_expired",
+        windows: [],
+        markLapsed: false,
+      };
+    }
+    return { error: "CodeArts 临时凭据已过期，请重新登录", windows: [], markLapsed: true };
   }
 
   const readSigned = async (url, extraHeaders = {}) => {
@@ -271,6 +288,22 @@ export async function fetchCodeArtsQuota(cred, fetcher = fetch) {
     return { error: `查询 CodeArts 额度失败: ${e?.message || e}`, windows: [], markLapsed: false };
   }
   if (statsRes.status === 401 || statsRes.status === 403) {
+    if (borrowed) {
+      return {
+        error: `Magpie 中的 CodeArts 凭据已失效（HTTP ${statsRes.status}），暂无法查询积分（不影响本机 CLI 登录态）`,
+        staleReason: "borrowed_rejected",
+        windows: [],
+        markLapsed: false,
+      };
+    }
+    if (hasRefresh) {
+      return {
+        error: `CodeArts 临时访问凭据已失效（HTTP ${statsRes.status}），待 CLI 自动续期后可查询积分`,
+        staleReason: "refreshable_rejected",
+        windows: [],
+        markLapsed: false,
+      };
+    }
     return { error: `CodeArts 登录态已失效（HTTP ${statsRes.status}），请重新登录`, windows: [], markLapsed: true };
   }
   if (!statsRes.ok) {

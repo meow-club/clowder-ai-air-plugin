@@ -482,3 +482,243 @@ test("deployExtractedFiles places Windows binaries and dpapi prebuilds in offici
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("check_auth treats OAuth auth.json with refresh token as logged_in even after short access token expires", async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "clowder-ca-auth-"));
+  try {
+    const dataDir = path.join(tmp, "cli-data");
+    fs.mkdirSync(dataDir, { recursive: true });
+    // Simulate Windows DPAPI-encrypted OAuth auth.json whose 2h access token expired weeks ago, while refresh token is present.
+    fs.writeFileSync(
+      path.join(dataDir, "auth.json"),
+      JSON.stringify({
+        "inferhub-provider": {
+          type: "oauth",
+          access: "AQAAANCMnd8BFdERjHoAwE/encrypted-access",
+          refresh: "AQAAANCMnd8BFdERjHoAwE/encrypted-refresh",
+          expires: Date.now() - 86_400_000 * 10,
+          accountId: JSON.stringify({ domain_id: "dom-1", domain_name: "HIS_CodeAgent", user_name: "l00937164" }),
+        },
+      }),
+    );
+
+    const res = await handle({ action: "check_auth", configDir: tmp, pluginDir: PLUGIN_DIR }, { env: {} });
+    assert.equal(res.state, "logged_in");
+    assert.equal(res.account, "l00937164");
+
+    // Without refresh token and with expired static token, check_auth reports logged_out (or external provider if configured).
+    fs.writeFileSync(
+      path.join(dataDir, "auth.json"),
+      JSON.stringify({
+        "inferhub-provider": {
+          type: "oauth",
+          access: JSON.stringify({ access_key_id: "AK1", secret_access_key: "SK1" }),
+          refresh: "",
+          expires: Date.now() - 60_000,
+          accountId: JSON.stringify({ user_name: "static-user" }),
+        },
+      }),
+    );
+    const expiredStatic = await handle({ action: "check_auth", configDir: tmp, pluginDir: PLUGIN_DIR }, { env: {} });
+    assert.equal(expiredStatic.state, "logged_out");
+
+    // Env AK/SK fallback is recognized when auth.json is absent or static-expired.
+    const envOk = await handle(
+      { action: "check_auth", configDir: tmp, pluginDir: PLUGIN_DIR },
+      { env: { CODEARTS_CLI_AK: "AKENV", CODEARTS_CLI_SK: "SKENV" } },
+    );
+    assert.equal(envOk.state, "logged_in");
+    assert.match(envOk.account, /CODEARTS_CLI_AK/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("probe_quota and fetch_usage never mark CLI account lapsed due to stale borrowed Magpie or refreshable OAuth credentials", async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "clowder-ca-quota-"));
+  const prevMagpiePath = process.env.MAGPIE_PLUGIN_AUTH_PATH;
+  try {
+    const dataDir = path.join(tmp, "cli-data");
+    fs.mkdirSync(dataDir, { recursive: true });
+    const encryptedAuth = {
+      "inferhub-provider": {
+        type: "oauth",
+        access: "AQAAANCMnd8BFdERjHoAwE/encrypted-access",
+        refresh: "AQAAANCMnd8BFdERjHoAwE/encrypted-refresh",
+        expires: Date.now() - 86_400_000,
+        accountId: JSON.stringify({ domain_id: "dom-1", domain_name: "HIS_CodeAgent", user_name: "l00937164" }),
+      },
+    };
+    fs.writeFileSync(path.join(dataDir, "auth.json"), JSON.stringify(encryptedAuth));
+
+    // 1. Stale borrowed Magpie sidecar credential must NOT set markLapsed / lapsed.
+    const magpieFile = path.join(tmp, "magpie-plugin-auth.json");
+    fs.writeFileSync(
+      magpieFile,
+      JSON.stringify({
+        "codearts#abc": {
+          type: "oauth",
+          access: JSON.stringify({
+            access_key_id: "AK_MAGPIE",
+            secret_access_key: "SK_MAGPIE",
+            security_token: "ST_MAGPIE",
+            domain_id: "dom-1",
+            expires_at: new Date(Date.now() - 3600_000).toISOString(),
+          }),
+          refresh: "rt-magpie",
+          expires: Date.now() - 3600_000,
+          accountId: "dom-1",
+        },
+      }),
+    );
+    process.env.MAGPIE_PLUGIN_AUTH_PATH = magpieFile;
+
+    const probed = await handle({
+      action: "probe_quota",
+      configDir: tmp,
+      pluginDir: PLUGIN_DIR,
+      payload: {
+        account: {
+          user: "l00937164",
+          alias: "l00937164",
+          profile: { domain_id: "dom-1" },
+          auth: encryptedAuth,
+        },
+      },
+    });
+    assert.equal(probed.markLapsed, false);
+    assert.equal(probed.quota.error, undefined);
+    assert.equal(probed.quota.windows.length, 1);
+    assert.match(probed.quota.windows[0].display, /已登录/);
+
+    const usage = await handle({ action: "fetch_usage", configDir: tmp, pluginDir: PLUGIN_DIR });
+    assert.equal(usage.lapsed, undefined);
+    assert.match(usage.error || "", /Magpie/);
+
+    // 2. Borrowed Magpie credential returning HTTP 401 must also NOT mark CLI account lapsed.
+    fs.writeFileSync(
+      magpieFile,
+      JSON.stringify({
+        "codearts#abc": {
+          type: "oauth",
+          access: JSON.stringify({
+            access_key_id: "AK_MAGPIE",
+            secret_access_key: "SK_MAGPIE",
+            security_token: "ST_MAGPIE",
+            domain_id: "dom-1",
+            expires_at: new Date(Date.now() + 3600_000).toISOString(),
+          }),
+          expires: Date.now() + 3600_000,
+          accountId: "dom-1",
+        },
+      }),
+    );
+    const probed401 = await handle(
+      {
+        action: "probe_quota",
+        configDir: tmp,
+        pluginDir: PLUGIN_DIR,
+        payload: { account: { user: "l00937164", profile: { domain_id: "dom-1" }, auth: encryptedAuth } },
+      },
+      { fetcher: async () => new Response("Unauthorized", { status: 401 }) },
+    );
+    assert.equal(probed401.markLapsed, false);
+
+    // 3. Own plaintext OAuth credential WITH refresh_token and expired temporary STS token must NOT mark lapsed.
+    const refreshableAuth = {
+      "inferhub-provider": {
+        type: "oauth",
+        access: JSON.stringify({
+          access_key_id: "AK_OWN",
+          secret_access_key: "SK_OWN",
+          security_token: "ST_OWN",
+          expires_at: new Date(Date.now() - 60_000).toISOString(),
+        }),
+        refresh: "rt-own",
+        expires: Date.now() - 60_000,
+      },
+    };
+    const probedRefreshable = await handle({
+      action: "probe_quota",
+      configDir: tmp,
+      pluginDir: PLUGIN_DIR,
+      payload: { account: { user: "l00937164", auth: refreshableAuth } },
+    });
+    assert.equal(probedRefreshable.markLapsed, false);
+    assert.equal(probedRefreshable.quota.error, undefined);
+
+    // 4. Own static credential WITHOUT refresh_token and expired MUST still mark lapsed.
+    const staticExpiredAuth = {
+      "inferhub-provider": {
+        type: "oauth",
+        access: JSON.stringify({
+          access_key_id: "AK_STATIC",
+          secret_access_key: "SK_STATIC",
+          security_token: "ST_STATIC",
+          expires_at: new Date(Date.now() - 60_000).toISOString(),
+        }),
+        refresh: "",
+        expires: Date.now() - 60_000,
+      },
+    };
+    const probedStatic = await handle({
+      action: "probe_quota",
+      configDir: tmp,
+      pluginDir: PLUGIN_DIR,
+      payload: { account: { user: "static", auth: staticExpiredAuth } },
+    });
+    assert.equal(probedStatic.markLapsed, true);
+  } finally {
+    if (prevMagpiePath === undefined) delete process.env.MAGPIE_PLUGIN_AUTH_PATH;
+    else process.env.MAGPIE_PLUGIN_AUTH_PATH = prevMagpiePath;
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("prepare_runtime carries over cli-data/settings.json and lifecycle-update preserves pre-existing external CLI", async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "clowder-ca-iso-"));
+  try {
+    const cfgDir = path.join(tmp, ".codeartsdoer");
+    const dataDir = path.join(cfgDir, "cli-data");
+    const profileDir = path.join(tmp, "profile");
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.writeFileSync(path.join(dataDir, "settings.json"), JSON.stringify({ security: { trustedFolders: ["C:\\repo"] } }));
+
+    const res = await handle({
+      action: "prepare_runtime",
+      configDir: cfgDir,
+      pluginDir: PLUGIN_DIR,
+      payload: {
+        profileDir,
+        account: { auth: { "inferhub-provider": { type: "oauth", access: "x" } } },
+      },
+    });
+    assert.equal(fs.existsSync(path.join(res.extraEnv.KERNEL_DATA_DIR, "settings.json")), true);
+
+    // Upgrading from v1.0.0 (no managed state file yet) with pre-existing external CLI must not overwrite it.
+    const home = path.join(tmp, "home");
+    const userBinDir = path.join(tmp, "user-bin");
+    fs.mkdirSync(userBinDir, { recursive: true });
+    const userBin = path.join(userBinDir, process.platform === "win32" ? "codearts.exe" : "codearts");
+    fs.writeFileSync(userBin, "#!/bin/sh\necho 26.11.21\n", "utf8");
+    const upd = await handle(
+      { action: "update", configDir: path.join(home, ".codeartsdoer"), pluginDir: PLUGIN_DIR },
+      {
+        homeDir: home,
+        env: {
+          ...process.env,
+          PATH: userBinDir,
+          Path: userBinDir,
+          CODEARTS_PLUGIN_INSTALL_DIR: path.join(home, ".codeartsdoer", "installers"),
+          CODEARTS_PLUGIN_SKIP_PATH: "1",
+          CODEARTS_PLUGIN_SKIP_PROBE: "1",
+          CODEARTS_PLUGIN_SKIP_DEFAULT_SCAN: "1",
+        },
+      },
+    );
+    assert.equal(upd.status, "reused-existing");
+    assert.equal(upd.managed, false);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

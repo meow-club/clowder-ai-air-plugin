@@ -8,6 +8,7 @@ import {
   ensureProviderHookInConfig,
   extractConfiguredModels,
   extractHuaweiCredential,
+  hasEnvHuaweiCredential,
   parseAccountMeta,
   parseCodeartsModelsOutput,
   readJsonObject,
@@ -146,24 +147,33 @@ export async function handle(req, deps = {}) {
     case "check_auth": {
       const local = readLocalAuthState(cfgDir);
       const configured = extractConfiguredModels(cfgDir);
+      const envCred = hasEnvHuaweiCredential(deps.env || process.env);
       if (local.present) {
         const name = String(local.meta.user_name || local.meta.domain_name || local.meta.domain_id || "CodeArts").trim();
         if (!local.expired) {
           return { state: "logged_in", account: name };
         }
+        if (envCred.present) {
+          return { state: "logged_in", account: `${name} · ${envCred.label}` };
+        }
         if (configured.providerIds.length > 0) {
           return {
             state: "logged_in",
             account: `${name} · 外部通道(${configured.providerIds.join(", ")})`,
-            detail: "华为云官方登录已过期，当前可使用外部模型通道；如需官方模型请运行 codearts auth login",
+            provider: configured.providerIds[0],
+            detail: "华为云官方静态凭据已过期，当前可使用外部模型通道；如需官方模型请运行 codearts auth login",
           };
         }
         return { state: "logged_out", account: name, detail: "华为云登录态已过期，请运行 codearts auth login 重新登录" };
+      }
+      if (envCred.present) {
+        return { state: "logged_in", account: envCred.label };
       }
       if (configured.providerIds.length > 0) {
         return {
           state: "logged_in",
           account: `外部通道 (${configured.providerIds.join(", ")})`,
+          provider: configured.providerIds[0],
         };
       }
       return { state: "logged_out", detail: "请运行 codearts auth login 或同步 API 服务商" };
@@ -307,6 +317,7 @@ export async function handle(req, deps = {}) {
       fs.mkdirSync(isoDataDir, { recursive: true });
       fs.mkdirSync(isoStateDir, { recursive: true });
       symlinkHostItems(cfgDir, isoConfigDir, ["codearts_cli.json", "AGENTS.md", "skills", "agents", "rule"]);
+      symlinkHostItems(path.join(cfgDir, "cli-data"), isoDataDir, ["settings.json"]);
       const authPayload = authObj["inferhub-provider"] ? authObj : { "inferhub-provider": authObj };
       writeJsonObject(path.join(isoDataDir, "auth.json"), authPayload, 0o600);
       return {
@@ -370,6 +381,7 @@ export async function handle(req, deps = {}) {
       fs.mkdirSync(isoDataDir, { recursive: true });
       fs.mkdirSync(isoStateDir, { recursive: true });
       symlinkHostItems(cfgDir, isoConfigDir, ["AGENTS.md", "skills", "agents", "rule"]);
+      symlinkHostItems(path.join(cfgDir, "cli-data"), isoDataDir, ["settings.json"]);
 
       const baseCfg = readJsonObject(resolveCodeartsConfigPath(cfgDir));
       const slug = providerSlug(prov);
@@ -397,50 +409,71 @@ export async function handle(req, deps = {}) {
       const acc = req.payload?.account || {};
       const domainId = String(acc?.profile?.domain_id || "").trim();
       let cred = extractHuaweiCredential(acc?.auth);
+      let credSource = cred ? "account" : "";
       let accountName = String(acc?.alias || acc?.user || "").trim();
       if (!cred) {
         const local = readLocalAuthState(cfgDir);
-        cred = local.cred;
+        if (local.cred) {
+          cred = local.cred;
+          credSource = "local";
+        }
         if (!accountName) accountName = String(local.meta.user_name || "").trim();
       }
       if (!cred) {
         const magpie = readMagpieCodeArtsCredentials(domainId);
         if (magpie) {
           cred = magpie.cred;
+          credSource = "magpie";
           if (!accountName) accountName = magpie.user;
         }
       }
+      const nowIso = new Date().toISOString();
       if (!cred) {
         return {
           quota: {
-            windows: [],
-            error: "当前仅检测到本机加密凭据，无法直接签名查询积分；请导入明文凭据或在 Magpie 登录 CodeArts 账号",
+            windows: [{ name: "状态", usedPercent: 0, display: "已登录（本机加密凭据，暂无法直查积分）" }],
+            readAt: nowIso,
           },
           markLapsed: false,
         };
       }
-      const res = await fetchCodeArtsQuota(cred, quotaFetcher);
+      const borrowed = credSource === "magpie";
+      const res = await fetchCodeArtsQuota(cred, quotaFetcher, { borrowed });
+      if (res.staleReason) {
+        const display = borrowed
+          ? "已登录（Magpie 临时凭据已过期，刷新 Magpie 后可查积分）"
+          : "已登录（临时凭据待 CLI 自动续期，暂无法查积分）";
+        return {
+          quota: {
+            windows: [{ name: "状态", usedPercent: 0, display }],
+            readAt: nowIso,
+          },
+          markLapsed: false,
+        };
+      }
       return {
         quota: {
           ...(res.plan ? { plan: res.plan } : {}),
           ...(res.balance ? { balance: res.balance } : {}),
           ...(res.until ? { until: res.until } : {}),
           windows: res.windows || [],
-          readAt: new Date().toISOString(),
+          readAt: nowIso,
           ...(res.error ? { error: res.error } : {}),
         },
-        markLapsed: Boolean(res.markLapsed),
+        markLapsed: !borrowed && Boolean(res.markLapsed),
       };
     }
 
     case "fetch_usage": {
       const local = readLocalAuthState(cfgDir);
       let cred = local.cred;
+      let credSource = cred ? "local" : "";
       let accountName = String(local.meta.user_name || local.meta.domain_name || "").trim();
       if (!cred) {
         const magpie = readMagpieCodeArtsCredentials(String(local.meta.domain_id || ""));
         if (magpie) {
           cred = magpie.cred;
+          credSource = "magpie";
           accountName = magpie.user || accountName;
         }
       }
@@ -456,7 +489,8 @@ export async function handle(req, deps = {}) {
             : "尚未登录 CodeArts 账号",
         };
       }
-      const res = await fetchCodeArtsQuota(cred, quotaFetcher);
+      const borrowed = credSource === "magpie";
+      const res = await fetchCodeArtsQuota(cred, quotaFetcher, { borrowed });
       return {
         provider: "codearts",
         name: "CodeArts",
@@ -464,7 +498,7 @@ export async function handle(req, deps = {}) {
         ...(res.plan ? { plan: res.plan } : {}),
         ...(res.balance ? { balance: res.balance } : {}),
         ...(res.until ? { until: res.until } : {}),
-        ...(res.markLapsed ? { lapsed: true } : {}),
+        ...(!borrowed && res.markLapsed ? { lapsed: true } : {}),
         windows: res.windows || [],
         readAt: new Date().toISOString(),
         ...(res.error ? { error: res.error } : {}),

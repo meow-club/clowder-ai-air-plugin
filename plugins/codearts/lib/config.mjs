@@ -191,6 +191,7 @@ export function extractHuaweiCredential(raw) {
     if (inner?.access_key_id && inner?.secret_access_key) {
       return {
         ...inner,
+        ...(typeof obj.refresh === "string" && obj.refresh.trim() && !inner.refresh_token ? { refresh_token: obj.refresh } : {}),
         ...(obj.accountId && !inner.domain_id ? { ...parseAccountMeta(obj.accountId) } : {}),
       };
     }
@@ -202,18 +203,47 @@ export function extractHuaweiCredential(raw) {
   return null;
 }
 
+export function hasEnvHuaweiCredential(env = process.env) {
+  if (!env || typeof env !== "object") return { present: false, label: "" };
+  if (String(env.CODEARTS_CLI_AK || "").trim() && String(env.CODEARTS_CLI_SK || "").trim()) {
+    return { present: true, label: "CODEARTS_CLI_AK" };
+  }
+  if (String(env.HW_ACCESS_KEY || "").trim() && String(env.HW_SECRET_KEY || "").trim()) {
+    return { present: true, label: "HW_ACCESS_KEY" };
+  }
+  return { present: false, label: "" };
+}
+
 export function readLocalAuthState(configDir) {
   const authPath = resolveAuthFilePath(configDir);
   const authDoc = readJsonObject(authPath);
   const entry = authDoc["inferhub-provider"];
   if (!entry || typeof entry !== "object") {
-    return { present: false, authPath, entry: null, meta: {}, cred: null, expired: false };
+    return { present: false, authPath, entry: null, meta: {}, cred: null, hasRefresh: false, accessExpired: false, expired: false, expiresMs: 0 };
   }
   const meta = parseAccountMeta(entry.accountId);
   const cred = extractHuaweiCredential(entry);
+  const hasRefresh = Boolean(
+    (typeof entry.refresh === "string" && entry.refresh.trim()) ||
+    (typeof cred?.refresh_token === "string" && cred.refresh_token.trim()),
+  );
   const expiresMs = typeof entry.expires === "number" ? entry.expires : Date.parse(cred?.expires_at || "");
-  const expired = Number.isFinite(expiresMs) && expiresMs > 0 && expiresMs <= Date.now();
-  return { present: true, authPath, entry, meta, cred, expired, expiresMs: Number.isFinite(expiresMs) ? expiresMs : 0 };
+  const accessExpired = Number.isFinite(expiresMs) && expiresMs > 0 && expiresMs <= Date.now();
+  // CodeArts OAuth temporary access tokens expire in ~30m-2h while the CLI
+  // auto-refreshes via `refresh`. Only treat auth as expired when no refresh
+  // token is present.
+  const expired = accessExpired && !hasRefresh;
+  return {
+    present: true,
+    authPath,
+    entry,
+    meta,
+    cred,
+    hasRefresh,
+    accessExpired,
+    expired,
+    expiresMs: Number.isFinite(expiresMs) ? expiresMs : 0,
+  };
 }
 
 // Read-only lookup of Magpie's CodeArts OAuth credentials (`~/.config/magpie/plugin-auth.json`),
