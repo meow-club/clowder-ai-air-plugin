@@ -1,3 +1,9 @@
+> **只读归档 · 已迁移**
+> 插件开发与维护已迁至 [zts212653/clowder-ai-plugins](https://github.com/zts212653/clowder-ai-plugins)。请到新仓获取最新版、报告问题或提交改动。下文仅供历史参考。
+>
+> **Read-only archive · Repository moved**
+> Plugin development and maintenance have moved to [zts212653/clowder-ai-plugins](https://github.com/zts212653/clowder-ai-plugins). Please use the new repository for updates, issues and pull requests. The content below is kept for historical reference.
+
 # Clowder Plugins
 
 External CLI harnesses and standalone extensions for [Clowder Air](https://github.com/meow-club/clowder-ai-air).
